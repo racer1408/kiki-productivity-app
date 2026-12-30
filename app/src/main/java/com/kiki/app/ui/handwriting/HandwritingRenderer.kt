@@ -212,21 +212,52 @@ object HandwritingRenderer {
         }
         val dateFmt = DateTimeFormatter.ofPattern("MMM d")
 
+        val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = config.ink.colorHex.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = config.ink.colorHex.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 4.5f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val boxSize = (config.fontSizeSp * 1.45f).coerceIn(26f, 44f)
+        val boxOffset = boxSize + 20f
+        val taskWidth = (availableWidth - boxOffset.toInt()).coerceAtLeast(240)
+
         if (config.includeTasks && config.tasks.isNotEmpty()) {
             config.tasks.drop(startLineIndex).forEach { task ->
                 if (cursorY > PAGE_HEIGHT - 120f) return@forEach
-                val box = if (task.isCompleted) config.checkboxStyle.checkedSymbol else config.checkboxStyle.uncheckedSymbol
                 val dateTag = LocalDate.ofEpochDay(task.dueDateEpochDay).format(dateFmt)
-                val lineText = "$box  ${task.title}  [${task.category.label} · $dateTag]"
+                val lineText = "${task.title}  ·  ${task.category.label} ($dateTag)"
                 val paint = if (task.isCompleted) donePaint else bodyPaint
                 val layout = StaticLayout.Builder
-                    .obtain(lineText, 0, lineText.length, paint, availableWidth)
+                    .obtain(lineText, 0, lineText.length, paint, taskWidth)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setLineSpacing(0f, config.lineSpacingMultiplier)
                     .build()
 
+                // Draw hand-sketched checkbox
+                val bx = textLeft
+                val by = cursorY + 6f
+                drawHandwrittenCheckbox(
+                    canvas = canvas,
+                    x = bx,
+                    y = by,
+                    size = boxSize,
+                    checked = task.isCompleted,
+                    style = config.checkboxStyle,
+                    boxPaint = boxPaint,
+                    tickPaint = tickPaint
+                )
+
                 canvas.save()
-                canvas.translate(textLeft, cursorY)
+                canvas.translate(textLeft + boxOffset, cursorY)
                 layout.draw(canvas)
                 canvas.restore()
 
@@ -247,6 +278,49 @@ object HandwritingRenderer {
             canvas.translate(textLeft, cursorY)
             layout.draw(canvas)
             canvas.restore()
+        }
+    }
+
+    private fun drawHandwrittenCheckbox(
+        canvas: Canvas,
+        x: Float,
+        y: Float,
+        size: Float,
+        checked: Boolean,
+        style: CheckboxStyle,
+        boxPaint: Paint,
+        tickPaint: Paint
+    ) {
+        val path = android.graphics.Path()
+        when (style) {
+            CheckboxStyle.CIRCLE -> {
+                path.addOval(x, y, x + size, y + size, android.graphics.Path.Direction.CW)
+                canvas.drawPath(path, boxPaint)
+            }
+            CheckboxStyle.DASH -> {
+                path.moveTo(x + 2f, y + size * 0.55f)
+                path.quadTo(x + size * 0.5f, y + size * 0.48f, x + size - 2f, y + size * 0.54f)
+                if (!checked) canvas.drawPath(path, boxPaint)
+            }
+            else -> {
+                // Organic slightly hand-sketched rounded square
+                path.moveTo(x + 3f, y + 4f)
+                path.quadTo(x + size * 0.5f, y + 1f, x + size - 2f, y + 3f)
+                path.quadTo(x + size + 1f, y + size * 0.5f, x + size - 3f, y + size - 2f)
+                path.quadTo(x + size * 0.5f, y + size + 1f, x + 2f, y + size - 3f)
+                path.quadTo(x - 1f, y + size * 0.5f, x + 3f, y + 4f)
+                canvas.drawPath(path, boxPaint)
+            }
+        }
+
+        if (checked) {
+            // Flowing handwritten pen tick mark extending slightly past the corner
+            val tick = android.graphics.Path().apply {
+                moveTo(x + size * 0.16f, y + size * 0.52f)
+                quadTo(x + size * 0.34f, y + size * 0.72f, x + size * 0.42f, y + size * 0.80f)
+                quadTo(x + size * 0.68f, y + size * 0.40f, x + size * 1.12f, y + size * 0.08f)
+            }
+            canvas.drawPath(tick, tickPaint)
         }
     }
 

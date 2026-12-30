@@ -12,13 +12,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -32,18 +35,23 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.PermanentDrawerSheet
+import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -74,8 +82,8 @@ import kotlinx.coroutines.delay
 enum class KikiDestination(val label: String, val icon: ImageVector) {
     DASHBOARD("Home", Icons.Rounded.Home),
     TODO("Tasks", Icons.Rounded.CheckCircle),
+    HANDWRITING("Notes", Icons.Rounded.Draw),
     TIMER("Focus", Icons.Rounded.Timer),
-    HANDWRITING("Planner", Icons.Rounded.Draw),
     ASSISTANT("Kiki", Icons.Rounded.AutoAwesome),
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
@@ -92,7 +100,7 @@ class MainActivity : ComponentActivity() {
 
             var showSplash by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) {
-                delay(650)
+                delay(550)
                 showSplash = false
             }
 
@@ -182,83 +190,56 @@ private fun KikiAppRoot(container: AppContainer) {
         listOf(
             KikiDestination.DASHBOARD,
             KikiDestination.TODO,
-            KikiDestination.TIMER,
             KikiDestination.HANDWRITING,
+            KikiDestination.TIMER,
             KikiDestination.ASSISTANT
         )
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isTablet = maxWidth >= 600.dp
+        val isTablet = maxWidth in 600.dp..959.dp
+        val isLaptop = maxWidth >= 960.dp
+        val showTwoColumnNotes = maxWidth >= 720.dp &&
+            (currentDest == KikiDestination.TODO || currentDest == KikiDestination.HANDWRITING)
 
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row {
-                            Text(
-                                text = "Kiki",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = kiki.blush
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = currentDest.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { currentDest = KikiDestination.SETTINGS }) {
-                            Icon(
-                                Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = if (currentDest == KikiDestination.SETTINGS) kiki.blush else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background
-                    )
-                )
-            },
-            bottomBar = {
-                if (!isTablet) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        primaryTabs.forEach { dest ->
-                            NavigationBarItem(
-                                selected = currentDest == dest,
-                                onClick = { currentDest = dest },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                label = { Text(dest.label) }
-                            )
-                        }
+        val contentBlock: @Composable (Modifier) -> Unit = { contentModifier ->
+            if (showTwoColumnNotes) {
+                // Separate Column for Handwritten Notes alongside To-Do List on Tablet & Laptop
+                Row(
+                    modifier = contentModifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        TodoScreen(
+                            viewModel = todoVm,
+                            onOpenHandwritingWithSelection = { selectedIds ->
+                                handwritingVm.setSelectedTaskIds(selectedIds)
+                            }
+                        )
+                    }
+                    VerticalDivider(color = kiki.subtleBorder)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        HandwritingScreen(viewModel = handwritingVm)
                     }
                 }
-            }
-        ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (isTablet) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                        KikiDestination.entries.forEach { dest ->
-                            NavigationRailItem(
-                                selected = currentDest == dest,
-                                onClick = { currentDest = dest },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                label = { Text(dest.label) }
-                            )
-                        }
+            } else {
+                Box(
+                    modifier = contentModifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    val constrained = if (isTablet || isLaptop) {
+                        Modifier.widthIn(max = 760.dp)
+                    } else {
+                        Modifier
                     }
-                }
-
-                Box(modifier = Modifier.weight(1f)) {
                     when (currentDest) {
                         KikiDestination.DASHBOARD -> DashboardScreen(
                             viewModel = dashboardVm,
@@ -270,17 +251,25 @@ private fun KikiAppRoot(container: AppContainer) {
                             onOpenKikiAssistant = { prompt ->
                                 if (!prompt.isNullOrBlank()) assistantVm.setInputText(prompt)
                                 currentDest = KikiDestination.ASSISTANT
-                            }
+                            },
+                            modifier = constrained
                         )
                         KikiDestination.TODO -> TodoScreen(
                             viewModel = todoVm,
                             onOpenHandwritingWithSelection = { selectedIds ->
                                 handwritingVm.setSelectedTaskIds(selectedIds)
                                 currentDest = KikiDestination.HANDWRITING
-                            }
+                            },
+                            modifier = constrained
                         )
-                        KikiDestination.TIMER -> TimerScreen(viewModel = timerVm)
-                        KikiDestination.HANDWRITING -> HandwritingScreen(viewModel = handwritingVm)
+                        KikiDestination.HANDWRITING -> HandwritingScreen(
+                            viewModel = handwritingVm,
+                            modifier = constrained
+                        )
+                        KikiDestination.TIMER -> TimerScreen(
+                            viewModel = timerVm,
+                            modifier = constrained
+                        )
                         KikiDestination.ASSISTANT -> KikiAssistantScreen(
                             viewModel = assistantVm,
                             onOpenSettings = { currentDest = KikiDestination.SETTINGS },
@@ -289,10 +278,117 @@ private fun KikiAppRoot(container: AppContainer) {
                                 handwritingVm.applyFromKikiCommand(src, custom, heading)
                             },
                             onNavigateToHandwriting = { currentDest = KikiDestination.HANDWRITING },
-                            onNavigateToTimer = { currentDest = KikiDestination.TIMER }
+                            onNavigateToTimer = { currentDest = KikiDestination.TIMER },
+                            modifier = constrained
                         )
-                        KikiDestination.SETTINGS -> SettingsScreen(viewModel = settingsVm)
+                        KikiDestination.SETTINGS -> SettingsScreen(
+                            viewModel = settingsVm,
+                            modifier = constrained
+                        )
                     }
+                }
+            }
+        }
+
+        if (isLaptop) {
+            PermanentNavigationDrawer(
+                drawerContent = {
+                    PermanentDrawerSheet(
+                        modifier = Modifier.width(220.dp),
+                        drawerContainerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        Spacer(modifier = Modifier.padding(top = 18.dp))
+                        Text(
+                            text = "Kiki",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = kiki.blush,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                        )
+                        KikiDestination.entries.forEach { dest ->
+                            NavigationDrawerItem(
+                                selected = currentDest == dest,
+                                onClick = { currentDest = dest },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.label) },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            ) {
+                Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
+                    contentBlock(Modifier.padding(innerPadding))
+                }
+            }
+        } else {
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Kiki",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = kiki.blush
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (showTwoColumnNotes) "Tasks & Notes" else currentDest.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = { currentDest = KikiDestination.SETTINGS }) {
+                                Icon(
+                                    Icons.Rounded.Settings,
+                                    contentDescription = "Settings",
+                                    tint = if (currentDest == KikiDestination.SETTINGS) kiki.blush else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
+                },
+                bottomBar = {
+                    if (!isTablet) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                            primaryTabs.forEach { dest ->
+                                NavigationBarItem(
+                                    selected = currentDest == dest,
+                                    onClick = { currentDest = dest },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                    label = { Text(dest.label) }
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (isTablet) {
+                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
+                            KikiDestination.entries.forEach { dest ->
+                                NavigationRailItem(
+                                    selected = currentDest == dest,
+                                    onClick = { currentDest = dest },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                    label = { Text(dest.label) }
+                                )
+                            }
+                        }
+                    }
+                    contentBlock(Modifier.weight(1f))
                 }
             }
         }

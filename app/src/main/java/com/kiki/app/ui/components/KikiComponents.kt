@@ -273,3 +273,52 @@ fun KikiLoadingScreen(
         }
     }
 }
+
+@Composable
+fun HandwrittenCheckbox(
+    checked: Boolean,
+    inkColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.material3.IconButton(
+        onClick = onClick,
+        modifier = modifier.size(34.dp)
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(22.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 2.2.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+            val boxPath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * 0.14f, h * 0.18f)
+                quadraticTo(w * 0.50f, h * 0.10f, w * 0.84f, h * 0.16f)
+                quadraticTo(w * 0.90f, h * 0.50f, w * 0.84f, h * 0.85f)
+                quadraticTo(w * 0.50f, h * 0.90f, w * 0.15f, h * 0.84f)
+                quadraticTo(w * 0.10f, h * 0.50f, w * 0.14f, h * 0.18f)
+            }
+            drawPath(path = boxPath, color = inkColor, style = stroke)
+
+            if (checked) {
+                val tickPath = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.22f, h * 0.52f)
+                    quadraticTo(w * 0.38f, h * 0.72f, w * 0.46f, h * 0.78f)
+                    quadraticTo(w * 0.70f, h * 0.40f, w * 1.05f, h * 0.10f)
+                }
+                drawPath(
+                    path = tickPath,
+                    color = inkColor,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 2.6.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+            }
+        }
+    }
+}
+

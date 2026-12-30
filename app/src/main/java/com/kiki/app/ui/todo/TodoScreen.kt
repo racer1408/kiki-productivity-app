@@ -2,10 +2,8 @@ package com.kiki.app.ui.todo
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,17 +19,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.AlertDialog
@@ -66,21 +63,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiki.app.data.model.RecurrenceType
 import com.kiki.app.data.model.TaskCategory
 import com.kiki.app.data.model.TaskEntity
 import com.kiki.app.data.model.TaskPriority
 import com.kiki.app.data.model.TaskViewFilter
+import com.kiki.app.ui.components.HandwrittenCheckbox
 import com.kiki.app.ui.components.KikiCard
 import com.kiki.app.ui.components.KikiEmptyState
 import com.kiki.app.ui.components.KikiTagChip
 import com.kiki.app.ui.components.categoryColors
-import com.kiki.app.ui.components.priorityColors
+import com.kiki.app.ui.theme.CaveatFontFamily
 import com.kiki.app.ui.theme.LocalKikiColors
 import java.time.Instant
 import java.time.LocalDate
@@ -96,8 +95,33 @@ fun TodoScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val kiki = LocalKikiColors.current
 
+    var quickTaskText by remember { mutableStateOf("") }
+    var handwrittenMode by remember { mutableStateOf(true) }
+    var showSearch by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var showTaskDialog by remember { mutableStateOf(false) }
+
+    fun submitQuickTask() {
+        val text = quickTaskText.trim()
+        if (text.isNotEmpty()) {
+            val targetDay = when (state.viewFilter) {
+                TaskViewFilter.TOMORROW -> LocalDate.now().plusDays(1).toEpochDay()
+                else -> LocalDate.now().toEpochDay()
+            }
+            viewModel.saveTask(
+                existingId = null,
+                title = text,
+                notes = "",
+                category = TaskCategory.PERSONAL,
+                priority = TaskPriority.MEDIUM,
+                dueDateEpochDay = targetDay,
+                reminderHour = null,
+                reminderMinute = null,
+                recurrence = RecurrenceType.NONE
+            )
+            quickTaskText = ""
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -112,7 +136,7 @@ fun TodoScreen(
                 contentColor = Color.White,
                 shape = CircleShape
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add Task")
+                Icon(Icons.Rounded.Add, contentDescription = "Detailed task")
             }
         }
     ) { innerPadding ->
@@ -122,53 +146,90 @@ fun TodoScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
+            // Clean Header + Handwritten Toggle + Search Icon
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
+                    Text("To-Do List", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = "My To-Do List",
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                    Text(
-                        text = "${state.tasks.count { !it.isCompleted }} pending · ${state.tasks.count { it.isCompleted }} done",
+                        text = "${state.tasks.count { !it.isCompleted }} left today",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                if (state.selectedTaskIds.isNotEmpty()) {
-                    Button(
-                        onClick = {
-                            onOpenHandwritingWithSelection(state.selectedTaskIds)
-                            viewModel.clearSelection()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FilterChip(
+                        selected = handwrittenMode,
+                        onClick = { handwrittenMode = !handwrittenMode },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = kiki.lavender),
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Handwrite (${state.selectedTaskIds.size})")
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = { onOpenHandwritingWithSelection(emptySet()) },
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Planner")
+                        label = { Text("Handwritten") }
+                    )
+                    IconButton(onClick = { showSearch = !showSearch }) {
+                        Icon(Icons.Rounded.Search, contentDescription = "Search")
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            AnimatedVisibility(visible = showSearch) {
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::setSearchQuery,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    placeholder = { Text("Search tasks…") },
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
 
-            // View filter segmented row
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Quick Add Bar (instant 1-tap task entry!)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = quickTaskText,
+                    onValueChange = { quickTaskText = it },
+                    placeholder = { Text("Write a task…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitQuickTask() }),
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(18.dp)
+                )
+                IconButton(
+                    onClick = { submitQuickTask() },
+                    enabled = quickTaskText.isNotBlank(),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(kiki.lavender, CircleShape)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add", tint = Color.White)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Clean 1-row time filter
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 TaskViewFilter.entries.forEachIndexed { index, filter ->
                     SegmentedButton(
@@ -181,82 +242,13 @@ fun TodoScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Search bar
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = viewModel::setSearchQuery,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search tasks, subjects, notes…") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp)
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Category & status filter chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = state.showCompleted,
-                    onClick = viewModel::toggleShowCompleted,
-                    label = { Text(if (state.showCompleted) "Showing Done" else "Hide Done") }
-                )
-                TaskCategory.entries.forEach { category ->
-                    FilterChip(
-                        selected = state.selectedCategory == category,
-                        onClick = {
-                            viewModel.setCategoryFilter(
-                                if (state.selectedCategory == category) null else category
-                            )
-                        },
-                        label = { Text(category.label) }
-                    )
-                }
-                TaskPriority.entries.forEach { priority ->
-                    FilterChip(
-                        selected = state.selectedPriority == priority,
-                        onClick = {
-                            viewModel.setPriorityFilter(
-                                if (state.selectedPriority == priority) null else priority
-                            )
-                        },
-                        label = { Text("${priority.label} Priority") }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (state.tasks.isEmpty()) {
                 KikiEmptyState(
                     icon = Icons.Rounded.TaskAlt,
-                    title = "No tasks in this view",
-                    subtitle = "Tap + to add a task, or ask Kiki AI to build your daily study plan.",
-                    action = {
-                        Button(
-                            onClick = {
-                                editingTask = null
-                                showTaskDialog = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = kiki.blush)
-                        ) {
-                            Text("Create First Task")
-                        }
-                    }
+                    title = "No tasks yet",
+                    subtitle = "Type above to add a task, and see it in handwriting right away."
                 )
             } else {
                 LazyColumn(
@@ -265,11 +257,10 @@ fun TodoScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(state.tasks, key = { it.id }) { task ->
-                        TaskRowCard(
+                        SimpleTaskCard(
                             task = task,
-                            isSelectedForHandwriting = task.id in state.selectedTaskIds,
+                            handwrittenMode = handwrittenMode,
                             onToggleComplete = { viewModel.toggleComplete(task) },
-                            onToggleSelect = { viewModel.toggleTaskSelection(task.id) },
                             onEdit = {
                                 editingTask = task
                                 showTaskDialog = true
@@ -305,50 +296,44 @@ fun TodoScreen(
 }
 
 @Composable
-private fun TaskRowCard(
+private fun SimpleTaskCard(
     task: TaskEntity,
-    isSelectedForHandwriting: Boolean,
+    handwrittenMode: Boolean,
     onToggleComplete: () -> Unit,
-    onToggleSelect: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val kiki = LocalKikiColors.current
     val (catBg, catFg) = categoryColors(task.category)
-    val (prioBg, prioFg) = priorityColors(task.priority)
-    val dateText = remember(task.dueDateEpochDay) {
-        val date = LocalDate.ofEpochDay(task.dueDateEpochDay)
-        val today = LocalDate.now()
-        when (date) {
-            today -> "Today"
-            today.plusDays(1) -> "Tomorrow"
-            else -> date.format(DateTimeFormatter.ofPattern("MMM d"))
-        }
-    }
 
     KikiCard(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (task.isCompleted) 0.72f else 1f),
-        borderColor = if (isSelectedForHandwriting) kiki.lavender else kiki.subtleBorder,
+            .alpha(if (task.isCompleted) 0.68f else 1f),
+        containerColor = if (handwrittenMode) Color(0xFFFFFDF7) else kiki.creamCard,
         onClick = onEdit
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.Top
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onToggleComplete,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = "Toggle complete",
-                    tint = if (task.isCompleted) kiki.sage else kiki.blush,
-                    modifier = Modifier.size(24.dp)
+            if (handwrittenMode) {
+                HandwrittenCheckbox(
+                    checked = task.isCompleted,
+                    inkColor = Color(0xFF2B2438),
+                    onClick = onToggleComplete
                 )
+            } else {
+                IconButton(onClick = onToggleComplete, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                        contentDescription = "Toggle complete",
+                        tint = if (task.isCompleted) kiki.sage else kiki.blush,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(8.dp))
@@ -356,86 +341,31 @@ private fun TaskRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = task.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    fontFamily = if (handwrittenMode) CaveatFontFamily else MaterialTheme.typography.titleMedium.fontFamily,
+                    fontSize = if (handwrittenMode) 22.sp else 16.sp,
+                    color = if (handwrittenMode) Color(0xFF2B2438) else MaterialTheme.colorScheme.onSurface,
                     textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                 )
                 if (task.notes.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = task.notes,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    KikiTagChip(task.category.label, catBg, catFg)
-                    KikiTagChip(task.priority.label, prioBg, prioFg)
-                    KikiTagChip(dateText, kiki.babyBlueSoft, kiki.babyBlueOn)
-                    if (task.reminderHour != null && task.reminderMinute != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .background(kiki.lavenderSoft, RoundedCornerShape(50))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Alarm,
-                                contentDescription = null,
-                                tint = kiki.lavenderOn,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = String.format("%02d:%02d", task.reminderHour, task.reminderMinute),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = kiki.lavenderOn
-                            )
-                        }
-                    }
-                    if (task.recurrence != RecurrenceType.NONE) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .background(kiki.sageSoft, RoundedCornerShape(50))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Repeat,
-                                contentDescription = null,
-                                tint = kiki.sageOn,
-                                modifier = Modifier.size(12.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = task.recurrence.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = kiki.sageOn
-                            )
-                        }
-                    }
-                }
             }
 
-            Column(horizontalAlignment = Alignment.End) {
-                Checkbox(
-                    checked = isSelectedForHandwriting,
-                    onCheckedChange = { onToggleSelect() }
+            KikiTagChip(task.category.label, catBg, catFg)
+
+            IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
                 )
-                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete task",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
         }
     }
@@ -475,9 +405,7 @@ fun TaskEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(if (initialTask == null) "New Task" else "Edit Task")
-        },
+        title = { Text(if (initialTask == null) "New Task" else "Edit Task") },
         text = {
             Column(
                 modifier = Modifier
@@ -502,8 +430,8 @@ fun TaskEditorDialog(
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = { Text("Notes / Details") },
-                    maxLines = 3,
+                    label = { Text("Notes") },
+                    maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -517,17 +445,6 @@ fun TaskEditorDialog(
                             selected = category == cat,
                             onClick = { category = cat },
                             label = { Text(cat.label) }
-                        )
-                    }
-                }
-
-                Text("Priority", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TaskPriority.entries.forEach { prio ->
-                        FilterChip(
-                            selected = priority == prio,
-                            onClick = { priority = prio },
-                            label = { Text(prio.label) }
                         )
                     }
                 }
@@ -602,15 +519,9 @@ fun TaskEditorDialog(
                         )
                     }
                 }
-            ) {
-                Text("Save")
-            }
+            ) { Text("Save") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 
     if (showDatePicker) {
@@ -628,12 +539,8 @@ fun TaskEditorDialog(
                     showDatePicker = false
                 }) { Text("OK") }
             },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = pickerState)
-        }
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } }
+        ) { DatePicker(state = pickerState) }
     }
 
     if (showTimePicker) {
@@ -653,9 +560,7 @@ fun TaskEditorDialog(
                     showTimePicker = false
                 }) { Text("OK") }
             },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Cancel") } }
         )
     }
 }

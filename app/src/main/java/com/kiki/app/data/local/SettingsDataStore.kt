@@ -33,7 +33,7 @@ data class UserSettings(
     val marginDp: Float = 28f,
     val aiBackendUrl: String = "",
     val aiAuthToken: String = "",
-    val offlineCommandMode: Boolean = false,
+    val offlineCommandMode: Boolean = true,
     val saveAiHistoryLocally: Boolean = true
 )
 
@@ -82,7 +82,7 @@ class SettingsDataStore(private val context: Context) {
             marginDp = prefs[Keys.MARGIN_DP] ?: 28f,
             aiBackendUrl = prefs[Keys.AI_BACKEND_URL] ?: "",
             aiAuthToken = prefs[Keys.AI_AUTH_TOKEN] ?: "",
-            offlineCommandMode = prefs[Keys.OFFLINE_COMMAND_MODE] ?: false,
+            offlineCommandMode = prefs[Keys.OFFLINE_COMMAND_MODE] ?: true,
             saveAiHistoryLocally = prefs[Keys.SAVE_AI_HISTORY] ?: true
         )
     }

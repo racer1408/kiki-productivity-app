@@ -37,17 +37,12 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,22 +56,21 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiki.app.data.model.AiMessageEntity
 import com.kiki.app.data.model.HandwritingSource
-import com.kiki.app.ui.components.KikiCard
 import com.kiki.app.ui.components.KikiTagChip
 import com.kiki.app.ui.theme.LocalKikiColors
 import java.util.Locale
 
 private val QUICK_PROMPTS = listOf(
-    "Kiki, make my to-do list for today. Science two lectures, Maths question practice and SST revision.",
-    "Show my pending tasks",
-    "Start a 45-minute timer",
-    "Create tomorrow's reminders",
-    "Convert my to-do list into handwritten notes.",
-    "Summarise today's productivity"
+    "Make today's to-do list: Science two lectures, Maths practice and SST revision" to "Make today's list",
+    "Show my pending tasks" to "Pending tasks",
+    "Start a 45-minute timer" to "45m timer",
+    "Convert my to-do list into handwritten notes." to "Handwrite my list",
+    "Summarise today's productivity" to "Today's summary"
 )
 
 @Composable
@@ -115,105 +109,40 @@ fun KikiAssistantScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Header
+        // Minimal Header
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                KikiOrbAvatar(size = 42.dp)
+                KikiOrbAvatar(size = 38.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text("Kiki AI", style = MaterialTheme.typography.titleLarge)
+                    Text("Kiki Assistant", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = when {
-                            state.isBackendConfigured -> "Server AI connected"
-                            state.offlineCommandMode -> "Offline Command Mode"
-                            else -> "Setup required"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = if (state.isBackendConfigured) "Cloud AI" else "Ready to help",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = kiki.sage
                     )
                 }
             }
-            Row {
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "AI Settings")
-                }
-                if (state.messages.isNotEmpty()) {
-                    IconButton(onClick = viewModel::clearChat) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear chat")
-                    }
+            if (state.messages.isNotEmpty()) {
+                IconButton(onClick = viewModel::clearChat) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear chat")
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Configuration screen if no server AI credentials/URL and not in offline command mode
-        if (!state.isBackendConfigured && !state.offlineCommandMode) {
-            KikiCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = kiki.lavenderSoft.copy(alpha = 0.6f)
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        KikiOrbAvatar(size = 48.dp)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text("Connect Kiki's AI Brain", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = "API keys are never stored inside the APK.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Configure your secure server-side AI endpoint in Settings to unlock full conversational Gemini function calling, or enable Offline Command Mode to run natural-language task, timer, and handwriting commands locally.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = onOpenSettings,
-                            colors = ButtonDefaults.buttonColors(containerColor = kiki.lavender),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Configure Server")
-                        }
-                        OutlinedButton(
-                            onClick = viewModel::enableOfflineCommandMode,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Offline Mode")
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-        }
-
-        if (state.errorMessage != null) {
-            KikiTagChip(
-                text = state.errorMessage!!,
-                backgroundColor = kiki.blushSoft,
-                contentColor = kiki.blushOn
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-        }
-
-        // Chat list
+        // Chat Messages
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (state.messages.isEmpty()) {
@@ -221,20 +150,22 @@ fun KikiAssistantScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 24.dp),
+                            .padding(vertical = 36.dp, horizontal = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        KikiOrbAvatar(size = 86.dp)
-                        Spacer(modifier = Modifier.height(14.dp))
+                        KikiOrbAvatar(size = 92.dp)
+                        Spacer(modifier = Modifier.height(18.dp))
                         Text(
-                            text = "How can I help you today?",
-                            style = MaterialTheme.typography.headlineSmall
+                            text = "Hello! How can I help you today?",
+                            style = MaterialTheme.typography.headlineSmall,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Try a quick command below or type your own.",
+                            text = "Ask me to add tasks, start a focus timer, or turn your to-do list into handwritten notes.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -243,8 +174,7 @@ fun KikiAssistantScreen(
             items(state.messages, key = { it.id }) { msg ->
                 ChatBubble(
                     message = msg,
-                    onUndo = { viewModel.undoMessageAction(msg) },
-                    onEditPrompt = { viewModel.setInputText(msg.text) }
+                    onUndo = { viewModel.undoMessageAction(msg) }
                 )
             }
 
@@ -256,43 +186,38 @@ fun KikiAssistantScreen(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Kiki is executing…", style = MaterialTheme.typography.bodyMedium)
+                        Text("Kiki is working…", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
         }
 
-        // Quick prompt chips
+        // Clean 1-row quick suggestions
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            QUICK_PROMPTS.forEach { prompt ->
+            QUICK_PROMPTS.forEach { (fullPrompt, shortLabel) ->
                 AssistChip(
                     onClick = {
                         viewModel.sendMessage(
-                            overrideText = prompt,
+                            overrideText = fullPrompt,
                             onStartTimer = onStartTimer,
                             onPrepareHandwriting = onPrepareHandwriting,
                             onNavigateToHandwriting = onNavigateToHandwriting,
                             onNavigateToTimer = onNavigateToTimer
                         )
                     },
-                    label = {
-                        Text(
-                            text = if (prompt.length > 34) prompt.take(32) + "…" else prompt,
-                            maxLines = 1
-                        )
-                    }
+                    label = { Text(shortLabel) }
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Input bar
+        // Input Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -303,10 +228,10 @@ fun KikiAssistantScreen(
             OutlinedTextField(
                 value = state.inputText,
                 onValueChange = viewModel::setInputText,
-                placeholder = { Text("Ask Kiki to plan, time, or write…") },
+                placeholder = { Text("Ask Kiki anything…") },
                 modifier = Modifier.weight(1f),
                 maxLines = 3,
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 trailingIcon = {
                     IconButton(
                         onClick = {
@@ -375,9 +300,9 @@ private fun KikiOrbAvatar(size: androidx.compose.ui.unit.Dp) {
     ) {
         Icon(
             Icons.Rounded.AutoAwesome,
-            contentDescription = "Kiki Orb",
+            contentDescription = "Kiki",
             tint = Color.White,
-            modifier = Modifier.size(size * 0.48f)
+            modifier = Modifier.size(size * 0.46f)
         )
     }
 }
@@ -385,8 +310,7 @@ private fun KikiOrbAvatar(size: androidx.compose.ui.unit.Dp) {
 @Composable
 private fun ChatBubble(
     message: AiMessageEntity,
-    onUndo: () -> Unit,
-    onEditPrompt: () -> Unit
+    onUndo: () -> Unit
 ) {
     val kiki = LocalKikiColors.current
     Row(
@@ -400,31 +324,23 @@ private fun ChatBubble(
                 bottomStart = if (message.isUser) 20.dp else 6.dp,
                 bottomEnd = if (message.isUser) 6.dp else 20.dp
             ),
-            color = if (message.isUser) kiki.blushSoft else kiki.creamCard,
+            color = if (message.isUser) kiki.lavenderSoft else kiki.creamCard,
             tonalElevation = 1.dp,
-            modifier = Modifier.widthIn(max = 310.dp)
+            modifier = Modifier.widthIn(max = 320.dp)
         ) {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(modifier = Modifier.padding(14.dp)) {
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyLarge
                 )
-                if (message.isUser) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = onEditPrompt, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                            Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Edit", style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                } else if (message.undoPayloadJson != null && !message.isUndone) {
+                if (!message.isUser && message.undoPayloadJson != null && !message.isUndone) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         KikiTagChip(
-                            text = "Executed",
+                            text = "Done",
                             backgroundColor = kiki.sageSoft,
                             contentColor = kiki.sageOn
                         )
@@ -437,7 +353,7 @@ private fun ChatBubble(
                             Text("Undo", fontWeight = FontWeight.SemiBold)
                         }
                     }
-                } else if (message.isUndone) {
+                } else if (!message.isUser && message.isUndone) {
                     Spacer(modifier = Modifier.height(4.dp))
                     KikiTagChip(
                         text = "Undone",
