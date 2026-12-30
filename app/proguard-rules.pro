@@ -1,0 +1,5 @@
+-keepattributes *Annotation*
+-keep class com.kiki.app.data.model.** { *; }
+-keep class com.kiki.app.ai.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
