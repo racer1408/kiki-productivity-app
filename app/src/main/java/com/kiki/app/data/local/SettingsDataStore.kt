@@ -21,7 +21,7 @@ private val Context.kikiDataStore: DataStore<Preferences> by preferencesDataStor
 
 data class UserSettings(
     val userName: String = "Kiki Friend",
-    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val notificationsEnabled: Boolean = true,
     val reminderLeadMinutes: Int = 15,
     val handwritingStyle: HandwritingStyle = HandwritingStyle.CAVEAT,
@@ -62,7 +62,7 @@ class SettingsDataStore(private val context: Context) {
             userName = prefs[Keys.USER_NAME] ?: "Kiki Friend",
             themeMode = prefs[Keys.THEME_MODE]?.let {
                 runCatching { ThemeMode.valueOf(it) }.getOrNull()
-            } ?: ThemeMode.SYSTEM,
+            } ?: ThemeMode.LIGHT,
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             reminderLeadMinutes = prefs[Keys.REMINDER_LEAD_MINUTES] ?: 15,
             handwritingStyle = prefs[Keys.HANDWRITING_STYLE]?.let {

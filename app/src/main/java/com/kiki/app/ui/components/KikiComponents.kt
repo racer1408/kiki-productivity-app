@@ -55,14 +55,18 @@ fun KikiCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val kiki = LocalKikiColors.current
+    val elevation = CardDefaults.cardElevation(
+        defaultElevation = if (kiki.isDark) 0.dp else 3.dp
+    )
     if (onClick != null) {
         Card(
             onClick = onClick,
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = BorderStroke(1.dp, borderColor),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.7f)),
+            elevation = elevation,
             content = content
         )
     } else {
@@ -70,10 +74,43 @@ fun KikiCard(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = BorderStroke(1.dp, borderColor),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.7f)),
+            elevation = elevation,
             content = content
         )
+    }
+}
+
+@Composable
+fun KikiPastelBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val kiki = LocalKikiColors.current
+    val brush = if (kiki.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.background,
+                kiki.lavenderSoft.copy(alpha = 0.25f),
+                MaterialTheme.colorScheme.background
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(
+                MaterialTheme.colorScheme.background,
+                kiki.blushSoft.copy(alpha = 0.42f),
+                kiki.lavenderSoft.copy(alpha = 0.35f),
+                kiki.babyBlueSoft.copy(alpha = 0.28f)
+            )
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(brush)
+    ) {
+        content()
     }
 }
 

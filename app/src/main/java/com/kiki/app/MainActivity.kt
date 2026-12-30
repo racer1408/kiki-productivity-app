@@ -35,9 +35,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.PermanentDrawerSheet
 import androidx.compose.material3.PermanentNavigationDrawer
 import androidx.compose.material3.Scaffold
@@ -53,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +68,7 @@ import com.kiki.app.data.local.UserSettings
 import com.kiki.app.ui.assistant.KikiAssistantScreen
 import com.kiki.app.ui.assistant.KikiAssistantViewModel
 import com.kiki.app.ui.components.KikiLoadingScreen
+import com.kiki.app.ui.components.KikiPastelBackdrop
 import com.kiki.app.ui.dashboard.DashboardScreen
 import com.kiki.app.ui.dashboard.DashboardViewModel
 import com.kiki.app.ui.handwriting.HandwritingScreen
@@ -290,105 +295,124 @@ private fun KikiAppRoot(container: AppContainer) {
             }
         }
 
-        if (isLaptop) {
-            PermanentNavigationDrawer(
-                drawerContent = {
-                    PermanentDrawerSheet(
-                        modifier = Modifier.width(220.dp),
-                        drawerContainerColor = MaterialTheme.colorScheme.surface
-                    ) {
-                        Spacer(modifier = Modifier.padding(top = 18.dp))
-                        Text(
-                            text = "Kiki",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = kiki.blush,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                        )
-                        KikiDestination.entries.forEach { dest ->
-                            NavigationDrawerItem(
-                                selected = currentDest == dest,
-                                onClick = { currentDest = dest },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                label = { Text(dest.label) },
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+        KikiPastelBackdrop {
+            if (isLaptop) {
+                PermanentNavigationDrawer(
+                    drawerContent = {
+                        PermanentDrawerSheet(
+                            modifier = Modifier.width(220.dp),
+                            drawerContainerColor = kiki.creamCard.copy(alpha = 0.92f)
+                        ) {
+                            Spacer(modifier = Modifier.padding(top = 18.dp))
+                            Text(
+                                text = "Kiki",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = kiki.blush,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                             )
+                            KikiDestination.entries.forEach { dest ->
+                                NavigationDrawerItem(
+                                    selected = currentDest == dest,
+                                    onClick = { currentDest = dest },
+                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                    label = { Text(dest.label) },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = kiki.blushSoft,
+                                        selectedIconColor = kiki.blush,
+                                        selectedTextColor = kiki.blushOn
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
+                ) {
+                    Scaffold(containerColor = Color.Transparent) { innerPadding ->
+                        contentBlock(Modifier.padding(innerPadding))
+                    }
                 }
-            ) {
-                Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
-                    contentBlock(Modifier.padding(innerPadding))
-                }
-            }
-        } else {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
-                topBar = {
-                    TopAppBar(
-                        title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+            } else {
+                Scaffold(
+                    containerColor = Color.Transparent,
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                val titleText = when {
+                                    showTwoColumnNotes -> "Tasks & Handwritten Notes"
+                                    currentDest == KikiDestination.DASHBOARD -> "Kiki"
+                                    currentDest == KikiDestination.ASSISTANT -> "Kiki Assistant"
+                                    else -> currentDest.label
+                                }
                                 Text(
-                                    text = "Kiki",
+                                    text = titleText,
                                     style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = kiki.blush
+                                    color = if (currentDest == KikiDestination.DASHBOARD || currentDest == KikiDestination.ASSISTANT) {
+                                        kiki.blush
+                                    } else {
+                                        MaterialTheme.colorScheme.onBackground
+                                    }
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (showTwoColumnNotes) "Tasks & Notes" else currentDest.label,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = { currentDest = KikiDestination.SETTINGS }) {
-                                Icon(
-                                    Icons.Rounded.Settings,
-                                    contentDescription = "Settings",
-                                    tint = if (currentDest == KikiDestination.SETTINGS) kiki.blush else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
+                            },
+                            actions = {
+                                IconButton(onClick = { currentDest = KikiDestination.SETTINGS }) {
+                                    Icon(
+                                        Icons.Rounded.Settings,
+                                        contentDescription = "Settings",
+                                        tint = if (currentDest == KikiDestination.SETTINGS) kiki.blush else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent
+                            )
                         )
-                    )
-                },
-                bottomBar = {
-                    if (!isTablet) {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            primaryTabs.forEach { dest ->
-                                NavigationBarItem(
-                                    selected = currentDest == dest,
-                                    onClick = { currentDest = dest },
-                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = { Text(dest.label) }
-                                )
+                    },
+                    bottomBar = {
+                        if (!isTablet) {
+                            NavigationBar(containerColor = kiki.creamCard.copy(alpha = 0.95f)) {
+                                primaryTabs.forEach { dest ->
+                                    NavigationBarItem(
+                                        selected = currentDest == dest,
+                                        onClick = { currentDest = dest },
+                                        icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                        label = { Text(dest.label) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = kiki.blush,
+                                            selectedTextColor = kiki.blush,
+                                            indicatorColor = kiki.blushSoft
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                    if (isTablet) {
-                        NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                            KikiDestination.entries.forEach { dest ->
-                                NavigationRailItem(
-                                    selected = currentDest == dest,
-                                    onClick = { currentDest = dest },
-                                    icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                    label = { Text(dest.label) }
-                                )
+                ) { innerPadding ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                    ) {
+                        if (isTablet) {
+                            NavigationRail(containerColor = kiki.creamCard.copy(alpha = 0.90f)) {
+                                KikiDestination.entries.forEach { dest ->
+                                    NavigationRailItem(
+                                        selected = currentDest == dest,
+                                        onClick = { currentDest = dest },
+                                        icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                        label = { Text(dest.label) },
+                                        colors = NavigationRailItemDefaults.colors(
+                                            selectedIconColor = kiki.blush,
+                                            selectedTextColor = kiki.blush,
+                                            indicatorColor = kiki.blushSoft
+                                        )
+                                    )
+                                }
                             }
                         }
+                        contentBlock(Modifier.weight(1f))
                     }
-                    contentBlock(Modifier.weight(1f))
                 }
             }
         }

@@ -13,6 +13,16 @@ import java.time.LocalDate
 class KikiUnitTests {
 
     @Test
+    fun greeting_isNotTreatedAsTask() {
+        org.junit.Assert.assertTrue(KikiCommandExecutor.isGreeting("hii"))
+        org.junit.Assert.assertTrue(KikiCommandExecutor.isGreeting("hello"))
+        org.junit.Assert.assertFalse(KikiCommandExecutor.hasTaskCreationIntent("hii"))
+        org.junit.Assert.assertTrue(
+            KikiCommandExecutor.hasTaskCreationIntent("make my to-do list for today. science 2 lectures")
+        )
+    }
+
+    @Test
     fun extractTasks_parsesKikiPromptCorrectly() {
         val input = "Kiki, make my to-do list for today. Science two lectures, Maths question practice and SST revision."
         val tasks = KikiCommandExecutor.extractTasksFromNaturalLanguage(input)
