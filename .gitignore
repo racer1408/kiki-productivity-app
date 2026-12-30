@@ -3,6 +3,7 @@
 *.aab
 *.ap_
 *.dex
+node_modules/
 
 # Files for the ART/Dalvik VM
 *.class

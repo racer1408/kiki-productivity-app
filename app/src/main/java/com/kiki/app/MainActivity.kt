@@ -12,20 +12,19 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
@@ -47,7 +46,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,14 +63,16 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kiki.app.data.local.UserSettings
+import com.kiki.app.ui.analytics.AnalyticsScreen
+import com.kiki.app.ui.analytics.AnalyticsViewModel
 import com.kiki.app.ui.assistant.KikiAssistantScreen
 import com.kiki.app.ui.assistant.KikiAssistantViewModel
 import com.kiki.app.ui.components.KikiLoadingScreen
 import com.kiki.app.ui.components.KikiPastelBackdrop
 import com.kiki.app.ui.dashboard.DashboardScreen
 import com.kiki.app.ui.dashboard.DashboardViewModel
-import com.kiki.app.ui.handwriting.HandwritingScreen
-import com.kiki.app.ui.handwriting.HandwritingViewModel
+import com.kiki.app.ui.planner.PlannerScreen
+import com.kiki.app.ui.planner.PlannerViewModel
 import com.kiki.app.ui.settings.SettingsScreen
 import com.kiki.app.ui.settings.SettingsViewModel
 import com.kiki.app.ui.theme.KikiTheme
@@ -87,9 +87,10 @@ import kotlinx.coroutines.delay
 enum class KikiDestination(val label: String, val icon: ImageVector) {
     DASHBOARD("Home", Icons.Rounded.Home),
     TODO("Tasks", Icons.Rounded.CheckCircle),
-    HANDWRITING("Notes", Icons.Rounded.Draw),
+    PLANNER("Plan", Icons.Rounded.EventNote),
     TIMER("Focus", Icons.Rounded.Timer),
     ASSISTANT("Kiki", Icons.Rounded.AutoAwesome),
+    ANALYTICS("Insights", Icons.Rounded.BarChart),
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
 
@@ -105,11 +106,14 @@ class MainActivity : ComponentActivity() {
 
             var showSplash by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) {
-                delay(550)
+                delay(500)
                 showSplash = false
             }
 
-            KikiTheme(themeMode = settings.themeMode) {
+            KikiTheme(
+                themeMode = settings.themeMode,
+                accentPalette = settings.accentPalette
+            ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     KikiAppRoot(container = container)
 
@@ -129,7 +133,6 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KikiAppRoot(container: AppContainer) {
-    val application = LocalContext.current.applicationContext as KikiApplication
     val context = LocalContext.current
 
     val notificationLauncher = rememberLauncherForActivityResult(
@@ -158,18 +161,14 @@ private fun KikiAppRoot(container: AppContainer) {
             container.reminderScheduler
         )
     )
+    val plannerVm: PlannerViewModel = viewModel(
+        factory = PlannerViewModel.Factory(container.repository)
+    )
     val timerVm: TimerViewModel = viewModel(
         factory = TimerViewModel.Factory(
             container.repository,
             container.settingsDataStore,
             container.reminderScheduler
-        )
-    )
-    val handwritingVm: HandwritingViewModel = viewModel(
-        factory = HandwritingViewModel.Factory(
-            application,
-            container.repository,
-            container.settingsDataStore
         )
     )
     val assistantVm: KikiAssistantViewModel = viewModel(
@@ -179,23 +178,22 @@ private fun KikiAppRoot(container: AppContainer) {
             container.reminderScheduler
         )
     )
+    val analyticsVm: AnalyticsViewModel = viewModel(
+        factory = AnalyticsViewModel.Factory(container.repository, container.settingsDataStore)
+    )
     val settingsVm: SettingsViewModel = viewModel(
-        factory = SettingsViewModel.Factory(
-            application,
-            container.repository,
-            container.settingsDataStore
-        )
+        factory = SettingsViewModel.Factory(container.repository, container.settingsDataStore)
     )
 
     val timerState by timerVm.uiState.collectAsStateWithLifecycle()
     var currentDest by remember { mutableStateOf(KikiDestination.DASHBOARD) }
     val kiki = LocalKikiColors.current
 
-    val primaryTabs = remember {
+    val phoneTabs = remember {
         listOf(
             KikiDestination.DASHBOARD,
             KikiDestination.TODO,
-            KikiDestination.HANDWRITING,
+            KikiDestination.PLANNER,
             KikiDestination.TIMER,
             KikiDestination.ASSISTANT
         )
@@ -204,93 +202,71 @@ private fun KikiAppRoot(container: AppContainer) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth in 600.dp..959.dp
         val isLaptop = maxWidth >= 960.dp
-        val showTwoColumnNotes = maxWidth >= 720.dp &&
-            (currentDest == KikiDestination.TODO || currentDest == KikiDestination.HANDWRITING)
 
         val contentBlock: @Composable (Modifier) -> Unit = { contentModifier ->
-            if (showTwoColumnNotes) {
-                // Separate Column for Handwritten Notes alongside To-Do List on Tablet & Laptop
-                Row(
-                    modifier = contentModifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        TodoScreen(
-                            viewModel = todoVm,
-                            onOpenHandwritingWithSelection = { selectedIds ->
-                                handwritingVm.setSelectedTaskIds(selectedIds)
+            Box(
+                modifier = contentModifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                val constrained = if (isTablet || isLaptop) Modifier.widthIn(max = 820.dp) else Modifier
+                when (currentDest) {
+                    KikiDestination.DASHBOARD -> DashboardScreen(
+                        viewModel = dashboardVm,
+                        activeTimerRunning = timerState.isRunning,
+                        activeTimerFormatted = formatSeconds(timerState.remainingSeconds),
+                        onOpenTodos = { currentDest = KikiDestination.TODO },
+                        onOpenTimer = { currentDest = KikiDestination.TIMER },
+                        onOpenPlanner = { currentDest = KikiDestination.PLANNER },
+                        onOpenKikiAssistant = { currentDest = KikiDestination.ASSISTANT },
+                        modifier = constrained
+                    )
+                    KikiDestination.TODO -> TodoScreen(
+                        viewModel = todoVm,
+                        onStartFocusForTask = { task ->
+                            timerVm.startFocusForTask(task)
+                            currentDest = KikiDestination.TIMER
+                        },
+                        modifier = constrained
+                    )
+                    KikiDestination.PLANNER -> PlannerScreen(
+                        viewModel = plannerVm,
+                        onAskKikiToOrganise = { dayOffset ->
+                            val prompt = if (dayOffset == 1) {
+                                "Kiki, make an editable study and task schedule for tomorrow."
+                            } else {
+                                "Kiki, organise my day and create an editable schedule."
                             }
-                        )
-                    }
-                    VerticalDivider(color = kiki.subtleBorder)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        HandwritingScreen(viewModel = handwritingVm)
-                    }
-                }
-            } else {
-                Box(
-                    modifier = contentModifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    val constrained = if (isTablet || isLaptop) {
-                        Modifier.widthIn(max = 760.dp)
-                    } else {
-                        Modifier
-                    }
-                    when (currentDest) {
-                        KikiDestination.DASHBOARD -> DashboardScreen(
-                            viewModel = dashboardVm,
-                            activeTimerRunning = timerState.isRunning,
-                            activeTimerFormatted = formatSeconds(timerState.remainingSeconds),
-                            onOpenTodos = { currentDest = KikiDestination.TODO },
-                            onOpenTimer = { currentDest = KikiDestination.TIMER },
-                            onOpenHandwriting = { currentDest = KikiDestination.HANDWRITING },
-                            onOpenKikiAssistant = { prompt ->
-                                if (!prompt.isNullOrBlank()) assistantVm.setInputText(prompt)
-                                currentDest = KikiDestination.ASSISTANT
-                            },
-                            modifier = constrained
-                        )
-                        KikiDestination.TODO -> TodoScreen(
-                            viewModel = todoVm,
-                            onOpenHandwritingWithSelection = { selectedIds ->
-                                handwritingVm.setSelectedTaskIds(selectedIds)
-                                currentDest = KikiDestination.HANDWRITING
-                            },
-                            modifier = constrained
-                        )
-                        KikiDestination.HANDWRITING -> HandwritingScreen(
-                            viewModel = handwritingVm,
-                            modifier = constrained
-                        )
-                        KikiDestination.TIMER -> TimerScreen(
-                            viewModel = timerVm,
-                            modifier = constrained
-                        )
-                        KikiDestination.ASSISTANT -> KikiAssistantScreen(
-                            viewModel = assistantVm,
-                            onOpenSettings = { currentDest = KikiDestination.SETTINGS },
-                            onStartTimer = { mins, label -> timerVm.startCountdownFromAgent(mins, label) },
-                            onPrepareHandwriting = { src, custom, heading ->
-                                handwritingVm.applyFromKikiCommand(src, custom, heading)
-                            },
-                            onNavigateToHandwriting = { currentDest = KikiDestination.HANDWRITING },
-                            onNavigateToTimer = { currentDest = KikiDestination.TIMER },
-                            modifier = constrained
-                        )
-                        KikiDestination.SETTINGS -> SettingsScreen(
-                            viewModel = settingsVm,
-                            modifier = constrained
-                        )
-                    }
+                            assistantVm.sendMessage(
+                                overrideText = prompt,
+                                onStartTimer = { m, l -> timerVm.startCountdownFromAgent(m, l) },
+                                onPauseTimer = { timerVm.pauseTimer() },
+                                onNavigateToPlanner = { currentDest = KikiDestination.PLANNER },
+                                onNavigateToTimer = { currentDest = KikiDestination.TIMER }
+                            )
+                            currentDest = KikiDestination.ASSISTANT
+                        },
+                        modifier = constrained
+                    )
+                    KikiDestination.TIMER -> TimerScreen(
+                        viewModel = timerVm,
+                        modifier = constrained
+                    )
+                    KikiDestination.ASSISTANT -> KikiAssistantScreen(
+                        viewModel = assistantVm,
+                        onStartTimer = { m, l -> timerVm.startCountdownFromAgent(m, l) },
+                        onPauseTimer = { timerVm.pauseTimer() },
+                        onNavigateToPlanner = { currentDest = KikiDestination.PLANNER },
+                        onNavigateToTimer = { currentDest = KikiDestination.TIMER },
+                        modifier = constrained
+                    )
+                    KikiDestination.ANALYTICS -> AnalyticsScreen(
+                        viewModel = analyticsVm,
+                        modifier = constrained
+                    )
+                    KikiDestination.SETTINGS -> SettingsScreen(
+                        viewModel = settingsVm,
+                        modifier = constrained
+                    )
                 }
             }
         }
@@ -338,10 +314,9 @@ private fun KikiAppRoot(container: AppContainer) {
                     topBar = {
                         TopAppBar(
                             title = {
-                                val titleText = when {
-                                    showTwoColumnNotes -> "Tasks & Handwritten Notes"
-                                    currentDest == KikiDestination.DASHBOARD -> "Kiki"
-                                    currentDest == KikiDestination.ASSISTANT -> "Kiki Assistant"
+                                val titleText = when (currentDest) {
+                                    KikiDestination.DASHBOARD -> "Kiki"
+                                    KikiDestination.ASSISTANT -> "Kiki AI"
                                     else -> currentDest.label
                                 }
                                 Text(
@@ -356,6 +331,13 @@ private fun KikiAppRoot(container: AppContainer) {
                                 )
                             },
                             actions = {
+                                IconButton(onClick = { currentDest = KikiDestination.ANALYTICS }) {
+                                    Icon(
+                                        Icons.Rounded.BarChart,
+                                        contentDescription = "Insights",
+                                        tint = if (currentDest == KikiDestination.ANALYTICS) kiki.blush else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 IconButton(onClick = { currentDest = KikiDestination.SETTINGS }) {
                                     Icon(
                                         Icons.Rounded.Settings,
@@ -372,7 +354,7 @@ private fun KikiAppRoot(container: AppContainer) {
                     bottomBar = {
                         if (!isTablet) {
                             NavigationBar(containerColor = kiki.creamCard.copy(alpha = 0.95f)) {
-                                primaryTabs.forEach { dest ->
+                                phoneTabs.forEach { dest ->
                                     NavigationBarItem(
                                         selected = currentDest == dest,
                                         onClick = { currentDest = dest },

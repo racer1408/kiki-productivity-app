@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,7 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.kiki.app.data.model.TaskCategory
 import com.kiki.app.data.model.TaskPriority
 import com.kiki.app.ui.theme.LocalKikiColors
 
@@ -57,7 +55,7 @@ fun KikiCard(
     val shape = RoundedCornerShape(cornerRadius)
     val kiki = LocalKikiColors.current
     val elevation = CardDefaults.cardElevation(
-        defaultElevation = if (kiki.isDark) 0.dp else 3.dp
+        defaultElevation = if (kiki.isDark) 0.dp else 2.dp
     )
     if (onClick != null) {
         Card(
@@ -65,7 +63,7 @@ fun KikiCard(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.7f)),
+            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.65f)),
             elevation = elevation,
             content = content
         )
@@ -74,7 +72,7 @@ fun KikiCard(
             modifier = modifier,
             shape = shape,
             colors = CardDefaults.cardColors(containerColor = containerColor),
-            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.7f)),
+            border = BorderStroke(1.dp, borderColor.copy(alpha = 0.65f)),
             elevation = elevation,
             content = content
         )
@@ -91,7 +89,7 @@ fun KikiPastelBackdrop(
         Brush.verticalGradient(
             colors = listOf(
                 MaterialTheme.colorScheme.background,
-                kiki.lavenderSoft.copy(alpha = 0.25f),
+                kiki.lavenderSoft.copy(alpha = 0.22f),
                 MaterialTheme.colorScheme.background
             )
         )
@@ -99,9 +97,9 @@ fun KikiPastelBackdrop(
         Brush.verticalGradient(
             colors = listOf(
                 MaterialTheme.colorScheme.background,
-                kiki.blushSoft.copy(alpha = 0.42f),
-                kiki.lavenderSoft.copy(alpha = 0.35f),
-                kiki.babyBlueSoft.copy(alpha = 0.28f)
+                kiki.blushSoft.copy(alpha = 0.35f),
+                kiki.lavenderSoft.copy(alpha = 0.28f),
+                MaterialTheme.colorScheme.background
             )
         )
     }
@@ -111,35 +109,6 @@ fun KikiPastelBackdrop(
             .background(brush)
     ) {
         content()
-    }
-}
-
-@Composable
-fun KikiGradientBanner(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val kiki = LocalKikiColors.current
-    val brush = Brush.linearGradient(
-        colors = listOf(
-            kiki.blushSoft,
-            kiki.lavenderSoft,
-            kiki.babyBlueSoft
-        )
-    )
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(26.dp),
-        border = BorderStroke(1.dp, kiki.subtleBorder),
-        color = Color.Transparent
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(brush)
-                .padding(20.dp),
-            content = content
-        )
     }
 }
 
@@ -166,15 +135,13 @@ fun KikiTagChip(
 }
 
 @Composable
-fun categoryColors(category: TaskCategory): Pair<Color, Color> {
+fun categoryChipColors(categoryName: String): Pair<Color, Color> {
     val kiki = LocalKikiColors.current
-    return when (category) {
-        TaskCategory.STUDY -> kiki.lavenderSoft to kiki.lavenderOn
-        TaskCategory.WORK -> kiki.babyBlueSoft to kiki.babyBlueOn
-        TaskCategory.PERSONAL -> kiki.blushSoft to kiki.blushOn
-        TaskCategory.WELLNESS -> kiki.sageSoft to kiki.sageOn
-        TaskCategory.CREATIVE -> kiki.blushSoft to kiki.blush
-        TaskCategory.CHORES -> kiki.sageSoft to kiki.sage
+    return when (categoryName.lowercase()) {
+        "study" -> kiki.lavenderSoft to kiki.lavenderOn
+        "work" -> kiki.babyBlueSoft to kiki.babyBlueOn
+        "health", "wellness" -> kiki.sageSoft to kiki.sageOn
+        else -> kiki.blushSoft to kiki.blushOn
     }
 }
 
@@ -210,7 +177,7 @@ fun KikiEmptyState(
         ) {
             Box(
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(56.dp)
                     .background(kiki.blushSoft, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -245,15 +212,15 @@ fun KikiEmptyState(
 
 @Composable
 fun KikiLoadingScreen(
-    message: String = "Preparing your calm workspace…"
+    message: String = "Make today count."
 ) {
     val kiki = LocalKikiColors.current
     val infiniteTransition = rememberInfiniteTransition(label = "kiki_pulse")
     val scale by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
+        initialValue = 0.93f,
+        targetValue = 1.07f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
+            animation = tween(1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse_scale"
@@ -267,7 +234,7 @@ fun KikiLoadingScreen(
                     colors = listOf(
                         MaterialTheme.colorScheme.background,
                         kiki.blushSoft.copy(alpha = 0.55f),
-                        kiki.lavenderSoft.copy(alpha = 0.55f)
+                        kiki.lavenderSoft.copy(alpha = 0.5f)
                     )
                 )
             ),
@@ -280,7 +247,7 @@ fun KikiLoadingScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(84.dp)
                     .scale(scale)
                     .background(
                         Brush.linearGradient(listOf(kiki.blush, kiki.lavender)),
@@ -292,10 +259,10 @@ fun KikiLoadingScreen(
                     imageVector = Icons.Rounded.AutoAwesome,
                     contentDescription = "Kiki",
                     tint = Color.White,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(38.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
             Text(
                 text = "Kiki",
                 style = MaterialTheme.typography.displaySmall,
@@ -310,52 +277,3 @@ fun KikiLoadingScreen(
         }
     }
 }
-
-@Composable
-fun HandwrittenCheckbox(
-    checked: Boolean,
-    inkColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    androidx.compose.material3.IconButton(
-        onClick = onClick,
-        modifier = modifier.size(34.dp)
-    ) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.size(22.dp)) {
-            val w = size.width
-            val h = size.height
-            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = 2.2.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                join = androidx.compose.ui.graphics.StrokeJoin.Round
-            )
-            val boxPath = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.14f, h * 0.18f)
-                quadraticTo(w * 0.50f, h * 0.10f, w * 0.84f, h * 0.16f)
-                quadraticTo(w * 0.90f, h * 0.50f, w * 0.84f, h * 0.85f)
-                quadraticTo(w * 0.50f, h * 0.90f, w * 0.15f, h * 0.84f)
-                quadraticTo(w * 0.10f, h * 0.50f, w * 0.14f, h * 0.18f)
-            }
-            drawPath(path = boxPath, color = inkColor, style = stroke)
-
-            if (checked) {
-                val tickPath = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.22f, h * 0.52f)
-                    quadraticTo(w * 0.38f, h * 0.72f, w * 0.46f, h * 0.78f)
-                    quadraticTo(w * 0.70f, h * 0.40f, w * 1.05f, h * 0.10f)
-                }
-                drawPath(
-                    path = tickPath,
-                    color = inkColor,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(
-                        width = 2.6.dp.toPx(),
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        join = androidx.compose.ui.graphics.StrokeJoin.Round
-                    )
-                )
-            }
-        }
-    }
-}
-

@@ -32,7 +32,7 @@ class ReminderScheduler(private val context: Context) {
         if (triggerMillis <= System.currentTimeMillis()) return
 
         val intent = Intent(context, ReminderReceiver::class.java).apply {
-            putExtra(ReminderReceiver.EXTRA_TITLE, "Kiki Reminder: ${task.category.label}")
+            putExtra(ReminderReceiver.EXTRA_TITLE, "Kiki Reminder: ${task.categoryName}")
             putExtra(ReminderReceiver.EXTRA_MESSAGE, task.title)
             putExtra(ReminderReceiver.EXTRA_NOTIFICATION_ID, task.id.toInt())
         }

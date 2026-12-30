@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kiki.app.data.local.SettingsDataStore
-import com.kiki.app.data.model.CountdownEventEntity
 import com.kiki.app.data.model.FocusSessionEntity
+import com.kiki.app.data.model.TaskEntity
 import com.kiki.app.data.model.TimerMode
 import com.kiki.app.data.repository.KikiRepository
 import com.kiki.app.notifications.ReminderScheduler
@@ -18,27 +18,27 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 
-enum class PomodoroPhase(val label: String, val defaultMinutes: Int) {
-    FOCUS("Focus", 25),
-    SHORT_BREAK("Short Break", 5),
-    LONG_BREAK("Long Break", 15)
+enum class PomodoroPhase(val label: String) {
+    FOCUS("Focus"),
+    SHORT_BREAK("Short Break"),
+    LONG_BREAK("Long Break")
 }
 
-data class DateDiffResult(
-    val totalDays: Long,
-    val weeks: Long,
-    val remainingDays: Long,
-    val weekdays: Long
+data class CompletedSessionPrompt(
+    val durationSeconds: Int,
+    val label: String,
+    val linkedTask: TaskEntity?
 )
 
 data class TimerUiState(
     val activeMode: TimerMode = TimerMode.POMODORO,
-    val sessionLabel: String = "Study Session",
+    val sessionLabel: String = "Deep Focus",
+    val linkedTask: TaskEntity? = null,
+    val pendingTasks: List<TaskEntity> = emptyList(),
     val isRunning: Boolean = false,
+    val isFullScreen: Boolean = false,
     val remainingSeconds: Int = 25 * 60,
     val totalTargetSeconds: Int = 25 * 60,
     val stopwatchSeconds: Int = 0,
@@ -46,32 +46,13 @@ data class TimerUiState(
     val pomodoroPhase: PomodoroPhase = PomodoroPhase.FOCUS,
     val completedPomodoros: Int = 0,
     val customCountdownMinutes: Int = 45,
+    val focusMinutesSetting: Int = 25,
+    val shortBreakSetting: Int = 5,
+    val longBreakSetting: Int = 15,
     val sessions: List<FocusSessionEntity> = emptyList(),
-    val events: List<CountdownEventEntity> = emptyList(),
-    val startDateEpochDay: Long = LocalDate.now().toEpochDay(),
-    val endDateEpochDay: Long = LocalDate.now().plusDays(14).toEpochDay()
-) {
-    val dateDiff: DateDiffResult
-        get() {
-            val d1 = LocalDate.ofEpochDay(minOf(startDateEpochDay, endDateEpochDay))
-            val d2 = LocalDate.ofEpochDay(maxOf(startDateEpochDay, endDateEpochDay))
-            val total = ChronoUnit.DAYS.between(d1, d2)
-            var weekdays = 0L
-            var cursor = d1
-            while (cursor.isBefore(d2)) {
-                if (cursor.dayOfWeek != DayOfWeek.SATURDAY && cursor.dayOfWeek != DayOfWeek.SUNDAY) {
-                    weekdays++
-                }
-                cursor = cursor.plusDays(1)
-            }
-            return DateDiffResult(
-                totalDays = total,
-                weeks = total / 7,
-                remainingDays = total % 7,
-                weekdays = weekdays
-            )
-        }
-}
+    val todayFocusMinutes: Int = 0,
+    val completedPrompt: CompletedSessionPrompt? = null
+)
 
 class TimerViewModel(
     private val repository: KikiRepository,
@@ -81,24 +62,57 @@ class TimerViewModel(
 
     private val internalState = MutableStateFlow(TimerUiState())
     private var tickerJob: Job? = null
+    private var initializedFromSettings = false
 
     val uiState: StateFlow<TimerUiState> = combine(
         internalState,
         repository.observeSessions(),
-        repository.observeCountdownEvents()
-    ) { state, sessions, events ->
-        state.copy(sessions = sessions, events = events)
+        repository.observeTasks(),
+        settingsDataStore.settingsFlow
+    ) { state, sessions, tasks, settings ->
+        val todayEpoch = LocalDate.now().toEpochDay()
+        val todayMins = sessions.filter { it.dateEpochDay == todayEpoch }.sumOf { it.durationSeconds } / 60
+        val pending = tasks.filter { !it.isCompleted }
+
+        val base = if (!initializedFromSettings && !state.isRunning) {
+            initializedFromSettings = true
+            val secs = settings.defaultFocusMinutes * 60
+            state.copy(
+                remainingSeconds = secs,
+                totalTargetSeconds = secs
+            )
+        } else {
+            state
+        }
+
+        base.copy(
+            sessions = sessions,
+            pendingTasks = pending,
+            todayFocusMinutes = todayMins,
+            focusMinutesSetting = settings.defaultFocusMinutes,
+            shortBreakSetting = settings.shortBreakMinutes,
+            longBreakSetting = settings.longBreakMinutes
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TimerUiState()
     )
 
+    private fun phaseMinutes(phase: PomodoroPhase): Int {
+        val s = uiState.value
+        return when (phase) {
+            PomodoroPhase.FOCUS -> s.focusMinutesSetting
+            PomodoroPhase.SHORT_BREAK -> s.shortBreakSetting
+            PomodoroPhase.LONG_BREAK -> s.longBreakSetting
+        }
+    }
+
     fun selectMode(mode: TimerMode) {
         pauseTimer()
         val current = internalState.value
         val target = when (mode) {
-            TimerMode.POMODORO -> current.pomodoroPhase.defaultMinutes * 60
+            TimerMode.POMODORO -> phaseMinutes(current.pomodoroPhase) * 60
             TimerMode.COUNTDOWN -> current.customCountdownMinutes * 60
             TimerMode.STOPWATCH -> 0
         }
@@ -110,8 +124,19 @@ class TimerViewModel(
         )
     }
 
+    fun selectTask(task: TaskEntity?) {
+        internalState.value = internalState.value.copy(
+            linkedTask = task,
+            sessionLabel = task?.title ?: "Deep Focus"
+        )
+    }
+
     fun updateSessionLabel(label: String) {
         internalState.value = internalState.value.copy(sessionLabel = label)
+    }
+
+    fun setFullScreen(enabled: Boolean) {
+        internalState.value = internalState.value.copy(isFullScreen = enabled)
     }
 
     fun setCountdownMinutes(minutes: Int) {
@@ -123,6 +148,20 @@ class TimerViewModel(
             remainingSeconds = clamped * 60,
             totalTargetSeconds = clamped * 60
         )
+    }
+
+    fun startFocusForTask(task: TaskEntity) {
+        val mins = task.estimatedMinutes.coerceIn(5, 180)
+        pauseTimer()
+        internalState.value = internalState.value.copy(
+            activeMode = TimerMode.COUNTDOWN,
+            linkedTask = task,
+            sessionLabel = task.title,
+            customCountdownMinutes = mins,
+            remainingSeconds = mins * 60,
+            totalTargetSeconds = mins * 60
+        )
+        startTimer()
     }
 
     fun startCountdownFromAgent(minutes: Int, label: String = "Kiki Focus") {
@@ -140,11 +179,12 @@ class TimerViewModel(
 
     fun selectPomodoroPhase(phase: PomodoroPhase) {
         pauseTimer()
+        val mins = phaseMinutes(phase)
         internalState.value = internalState.value.copy(
             activeMode = TimerMode.POMODORO,
             pomodoroPhase = phase,
-            remainingSeconds = phase.defaultMinutes * 60,
-            totalTargetSeconds = phase.defaultMinutes * 60
+            remainingSeconds = mins * 60,
+            totalTargetSeconds = mins * 60
         )
     }
 
@@ -182,19 +222,29 @@ class TimerViewModel(
 
     private suspend fun onTimerCompleted(s: TimerUiState) {
         val settings = settingsDataStore.settingsFlow.first()
-        if (s.activeMode == TimerMode.COUNTDOWN || s.pomodoroPhase == PomodoroPhase.FOCUS) {
+        val wasFocusWork = s.activeMode == TimerMode.COUNTDOWN || s.pomodoroPhase == PomodoroPhase.FOCUS
+        if (wasFocusWork) {
             repository.recordFocusSession(
                 label = s.sessionLabel.ifBlank { s.activeMode.label },
                 mode = s.activeMode,
-                durationSeconds = s.totalTargetSeconds
+                durationSeconds = s.totalTargetSeconds,
+                taskId = s.linkedTask?.id
             )
         }
         if (settings.notificationsEnabled) {
             reminderScheduler.showImmediateTimerNotification(
-                title = "Kiki Timer Complete",
+                title = "Kiki Focus Complete",
                 message = "${s.sessionLabel.ifBlank { s.activeMode.label }} finished!"
             )
         }
+
+        val prompt = if (wasFocusWork) {
+            CompletedSessionPrompt(
+                durationSeconds = s.totalTargetSeconds,
+                label = s.sessionLabel.ifBlank { s.activeMode.label },
+                linkedTask = s.linkedTask
+            )
+        } else null
 
         if (s.activeMode == TimerMode.POMODORO) {
             val newCount = if (s.pomodoroPhase == PomodoroPhase.FOCUS) s.completedPomodoros + 1 else s.completedPomodoros
@@ -202,18 +252,33 @@ class TimerViewModel(
                 PomodoroPhase.FOCUS -> if (newCount % 4 == 0) PomodoroPhase.LONG_BREAK else PomodoroPhase.SHORT_BREAK
                 PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK -> PomodoroPhase.FOCUS
             }
+            val nextSecs = phaseMinutes(nextPhase) * 60
             internalState.value = s.copy(
                 isRunning = false,
+                isFullScreen = false,
                 pomodoroPhase = nextPhase,
                 completedPomodoros = newCount,
-                remainingSeconds = nextPhase.defaultMinutes * 60,
-                totalTargetSeconds = nextPhase.defaultMinutes * 60
+                remainingSeconds = nextSecs,
+                totalTargetSeconds = nextSecs,
+                completedPrompt = prompt
             )
         } else {
             internalState.value = s.copy(
                 isRunning = false,
-                remainingSeconds = s.totalTargetSeconds
+                isFullScreen = false,
+                remainingSeconds = s.totalTargetSeconds,
+                completedPrompt = prompt
             )
+        }
+    }
+
+    fun dismissCompletedPrompt(markTaskDone: Boolean) {
+        val prompt = internalState.value.completedPrompt
+        internalState.value = internalState.value.copy(completedPrompt = null)
+        if (markTaskDone && prompt?.linkedTask != null && !prompt.linkedTask.isCompleted) {
+            viewModelScope.launch {
+                repository.toggleTaskCompletion(prompt.linkedTask)
+            }
         }
     }
 
@@ -237,9 +302,10 @@ class TimerViewModel(
                 )
             }
             TimerMode.POMODORO -> {
+                val secs = phaseMinutes(s.pomodoroPhase) * 60
                 internalState.value = s.copy(
-                    remainingSeconds = s.pomodoroPhase.defaultMinutes * 60,
-                    totalTargetSeconds = s.pomodoroPhase.defaultMinutes * 60
+                    remainingSeconds = secs,
+                    totalTargetSeconds = secs
                 )
             }
         }
@@ -259,32 +325,11 @@ class TimerViewModel(
             repository.recordFocusSession(
                 label = s.sessionLabel.ifBlank { "Stopwatch Session" },
                 mode = TimerMode.STOPWATCH,
-                durationSeconds = s.stopwatchSeconds
+                durationSeconds = s.stopwatchSeconds,
+                taskId = s.linkedTask?.id
             )
             resetTimer()
         }
-    }
-
-    fun addCountdownEvent(title: String, targetDateEpochDay: Long) {
-        if (title.isBlank()) return
-        viewModelScope.launch {
-            val nextAccent = (internalState.value.events.size) % 4
-            repository.addCountdownEvent(title, targetDateEpochDay, nextAccent)
-        }
-    }
-
-    fun deleteCountdownEvent(event: CountdownEventEntity) {
-        viewModelScope.launch {
-            repository.deleteCountdownEvent(event)
-        }
-    }
-
-    fun setStartDate(epochDay: Long) {
-        internalState.value = internalState.value.copy(startDateEpochDay = epochDay)
-    }
-
-    fun setEndDate(epochDay: Long) {
-        internalState.value = internalState.value.copy(endDateEpochDay = epochDay)
     }
 
     class Factory(

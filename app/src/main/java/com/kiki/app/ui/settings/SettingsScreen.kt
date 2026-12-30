@@ -1,7 +1,11 @@
 package com.kiki.app.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,11 +38,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kiki.app.data.model.HandwritingStyle
-import com.kiki.app.data.model.PaperTemplate
+import com.kiki.app.data.model.AccentPalette
 import com.kiki.app.data.model.ThemeMode
+import com.kiki.app.data.model.WeekStartDay
+import com.kiki.app.data.model.primaryColor
 import com.kiki.app.ui.components.KikiCard
 import com.kiki.app.ui.components.KikiTagChip
 import com.kiki.app.ui.theme.LocalKikiColors
@@ -51,9 +59,11 @@ fun SettingsScreen(
     val kiki = LocalKikiColors.current
 
     var userNameInput by remember { mutableStateOf(settings.userName) }
+    var aiUrlInput by remember { mutableStateOf(settings.aiBackendUrl) }
 
-    LaunchedEffect(settings.userName) {
+    LaunchedEffect(settings.userName, settings.aiBackendUrl) {
         userNameInput = settings.userName
+        aiUrlInput = settings.aiBackendUrl
     }
 
     LazyColumn(
@@ -67,19 +77,15 @@ fun SettingsScreen(
             Text("Settings", style = MaterialTheme.typography.headlineMedium)
             if (state.statusMessage != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                KikiTagChip(
-                    text = state.statusMessage!!,
-                    backgroundColor = kiki.sageSoft,
-                    contentColor = kiki.sageOn
-                )
+                KikiTagChip(state.statusMessage!!, kiki.sageSoft, kiki.sageOn)
             }
         }
 
-        // Profile & Theme
+        // Profile, Theme & Accent Colour
         item {
             KikiCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Profile & Theme", style = MaterialTheme.typography.titleLarge)
+                    Text("Profile & Appearance", style = MaterialTheme.typography.titleLarge)
                     OutlinedTextField(
                         value = userNameInput,
                         onValueChange = { userNameInput = it },
@@ -92,9 +98,7 @@ fun SettingsScreen(
                         onClick = { viewModel.updateUserName(userNameInput) },
                         colors = ButtonDefaults.buttonColors(containerColor = kiki.blush),
                         shape = RoundedCornerShape(50)
-                    ) {
-                        Text("Save Name")
-                    }
+                    ) { Text("Save Name") }
 
                     Text("Theme", style = MaterialTheme.typography.titleMedium)
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -103,118 +107,150 @@ fun SettingsScreen(
                                 selected = settings.themeMode == mode,
                                 onClick = { viewModel.updateThemeMode(mode) },
                                 shape = SegmentedButtonDefaults.itemShape(idx, ThemeMode.entries.size)
-                            ) {
-                                Text(mode.label, maxLines = 1)
-                            }
+                            ) { Text(mode.label, maxLines = 1) }
+                        }
+                    }
+
+                    Text("Accent Colour", style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AccentPalette.entries.forEach { palette ->
+                            val selected = settings.accentPalette == palette
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.primaryColor(kiki.isDark))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onBackground else kiki.subtleBorder,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { viewModel.updateAccentPalette(palette) }
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Notifications
+        // Focus & Break Durations
+        item {
+            KikiCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Focus & Breaks", style = MaterialTheme.typography.titleLarge)
+                    Text("Default Focus Duration", style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(15, 25, 45, 60).forEach { mins ->
+                            FilterChip(
+                                selected = settings.defaultFocusMinutes == mins,
+                                onClick = {
+                                    viewModel.updateFocusDurations(mins, settings.shortBreakMinutes, settings.longBreakMinutes)
+                                },
+                                label = { Text("${mins}m") }
+                            )
+                        }
+                    }
+                    Text("Short Break Duration", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(3, 5, 10).forEach { mins ->
+                            FilterChip(
+                                selected = settings.shortBreakMinutes == mins,
+                                onClick = {
+                                    viewModel.updateFocusDurations(settings.defaultFocusMinutes, mins, settings.longBreakMinutes)
+                                },
+                                label = { Text("${mins}m") }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Preferences (Reminders, Start of Week, Dashboard Summary)
+        item {
+            KikiCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Preferences", style = MaterialTheme.typography.titleLarge)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Task & Timer Reminders", style = MaterialTheme.typography.titleMedium)
+                        Switch(
+                            checked = settings.notificationsEnabled,
+                            onCheckedChange = viewModel::updateNotificationsEnabled
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Show Summary on Home", style = MaterialTheme.typography.titleMedium)
+                        Switch(
+                            checked = settings.showProductivitySummaryOnHome,
+                            onCheckedChange = viewModel::updateShowSummaryOnHome
+                        )
+                    }
+                    Text("Start of Week", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WeekStartDay.entries.forEach { day ->
+                            FilterChip(
+                                selected = settings.weekStartDay == day,
+                                onClick = { viewModel.updateWeekStartDay(day) },
+                                label = { Text(day.label) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Kiki Gemini Backend URL
+        item {
+            KikiCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Kiki Gemini AI", style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(
+                        value = aiUrlInput,
+                        onValueChange = { aiUrlInput = it },
+                        label = { Text("Server Endpoint URL") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Button(
+                        onClick = { viewModel.updateAiBackendUrl(aiUrlInput) },
+                        colors = ButtonDefaults.buttonColors(containerColor = kiki.lavender),
+                        shape = RoundedCornerShape(50)
+                    ) { Text("Save AI Endpoint") }
+                }
+            }
+        }
+
+        // Cleanup
         item {
             KikiCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Reminders", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "Notify for tasks & timers",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = settings.notificationsEnabled,
-                        onCheckedChange = viewModel::updateNotificationsEnabled
-                    )
-                }
-            }
-        }
-
-        // Handwriting Style
-        item {
-            KikiCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Handwriting Style", style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HandwritingStyle.entries.forEach { style ->
-                            FilterChip(
-                                selected = settings.handwritingStyle == style,
-                                onClick = {
-                                    viewModel.updateHandwritingDefaults(
-                                        style,
-                                        settings.paperTemplate,
-                                        settings.inkColor,
-                                        settings.checkboxStyle,
-                                        settings.fontSizeSp,
-                                        settings.lineSpacingMultiplier,
-                                        settings.marginDp
-                                    )
-                                },
-                                label = { Text(style.label.substringBefore(" ")) }
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PaperTemplate.entries.forEach { paper ->
-                            FilterChip(
-                                selected = settings.paperTemplate == paper,
-                                onClick = {
-                                    viewModel.updateHandwritingDefaults(
-                                        settings.handwritingStyle,
-                                        paper,
-                                        settings.inkColor,
-                                        settings.checkboxStyle,
-                                        settings.fontSizeSp,
-                                        settings.lineSpacingMultiplier,
-                                        settings.marginDp
-                                    )
-                                },
-                                label = { Text(paper.label) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Simple Cleanup
-        item {
-            KikiCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Cleanup", style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = viewModel::clearCompletedTasks,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Clear Done Tasks")
-                        }
-                        OutlinedButton(
-                            onClick = viewModel::clearAiHistory,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Clear Kiki Chat")
-                        }
-                    }
+                    OutlinedButton(
+                        onClick = viewModel::clearCompletedTasks,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Clear Done Tasks") }
+                    OutlinedButton(
+                        onClick = viewModel::clearAiHistory,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Clear AI Chat") }
                 }
             }
         }

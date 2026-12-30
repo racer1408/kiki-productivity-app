@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.kiki.app.data.local.SettingsDataStore
+import com.kiki.app.data.model.CategoryEntity
 import com.kiki.app.data.model.RecurrenceType
-import com.kiki.app.data.model.TaskCategory
+import com.kiki.app.data.model.SubtaskEntity
 import com.kiki.app.data.model.TaskEntity
 import com.kiki.app.data.model.TaskPriority
+import com.kiki.app.data.model.TaskSortOrder
 import com.kiki.app.data.model.TaskViewFilter
 import com.kiki.app.data.repository.KikiRepository
 import com.kiki.app.notifications.ReminderScheduler
@@ -22,12 +24,14 @@ import java.time.LocalDate
 
 data class TodoUiState(
     val tasks: List<TaskEntity> = emptyList(),
+    val subtasksByTask: Map<Long, List<SubtaskEntity>> = emptyMap(),
+    val categories: List<CategoryEntity> = emptyList(),
     val viewFilter: TaskViewFilter = TaskViewFilter.TODAY,
+    val sortOrder: TaskSortOrder = TaskSortOrder.MANUAL,
     val searchQuery: String = "",
-    val selectedCategory: TaskCategory? = null,
+    val selectedCategory: String? = null,
     val selectedPriority: TaskPriority? = null,
-    val showCompleted: Boolean = true,
-    val selectedTaskIds: Set<Long> = emptySet()
+    val bulkSelectedIds: Set<Long> = emptySet()
 )
 
 class TodoViewModel(
@@ -37,61 +41,79 @@ class TodoViewModel(
 ) : ViewModel() {
 
     private val viewFilter = MutableStateFlow(TaskViewFilter.TODAY)
+    private val sortOrder = MutableStateFlow(TaskSortOrder.MANUAL)
     private val searchQuery = MutableStateFlow("")
-    private val selectedCategory = MutableStateFlow<TaskCategory?>(null)
+    private val selectedCategory = MutableStateFlow<String?>(null)
     private val selectedPriority = MutableStateFlow<TaskPriority?>(null)
-    private val showCompleted = MutableStateFlow(true)
-    private val selectedTaskIds = MutableStateFlow<Set<Long>>(emptySet())
+    private val bulkSelectedIds = MutableStateFlow<Set<Long>>(emptySet())
 
     val uiState: StateFlow<TodoUiState> = combine(
         repository.observeTasks(),
+        repository.observeSubtasks(),
+        repository.observeCategories(),
         viewFilter,
+        sortOrder,
         searchQuery,
         selectedCategory,
         selectedPriority,
-        showCompleted,
-        selectedTaskIds
+        bulkSelectedIds
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allTasks = values[0] as List<TaskEntity>
-        val filter = values[1] as TaskViewFilter
-        val query = values[2] as String
-        val cat = values[3] as TaskCategory?
-        val prio = values[4] as TaskPriority?
-        val includeCompleted = values[5] as Boolean
         @Suppress("UNCHECKED_CAST")
-        val selectedIds = values[6] as Set<Long>
+        val allSubtasks = values[1] as List<SubtaskEntity>
+        @Suppress("UNCHECKED_CAST")
+        val categories = values[2] as List<CategoryEntity>
+        val filter = values[3] as TaskViewFilter
+        val sort = values[4] as TaskSortOrder
+        val query = values[5] as String
+        val cat = values[6] as String?
+        val prio = values[7] as TaskPriority?
+        @Suppress("UNCHECKED_CAST")
+        val bulkIds = values[8] as Set<Long>
 
         val todayEpoch = LocalDate.now().toEpochDay()
-        val tomorrowEpoch = todayEpoch + 1
-        val weekEndEpoch = todayEpoch + 6
 
         val filtered = allTasks.filter { task ->
-            val matchesTime = when (filter) {
-                TaskViewFilter.TODAY -> task.dueDateEpochDay <= todayEpoch
-                TaskViewFilter.TOMORROW -> task.dueDateEpochDay == tomorrowEpoch
-                TaskViewFilter.WEEK -> task.dueDateEpochDay in todayEpoch..weekEndEpoch
+            val matchesView = when (filter) {
+                TaskViewFilter.TODAY -> !task.isCompleted && task.dueDateEpochDay == todayEpoch
+                TaskViewFilter.UPCOMING -> !task.isCompleted && task.dueDateEpochDay > todayEpoch
                 TaskViewFilter.ALL -> true
+                TaskViewFilter.COMPLETED -> task.isCompleted
+                TaskViewFilter.OVERDUE -> !task.isCompleted && task.dueDateEpochDay < todayEpoch
             }
             val matchesQuery = query.isBlank() ||
                 task.title.contains(query, ignoreCase = true) ||
-                task.notes.contains(query, ignoreCase = true) ||
-                task.category.label.contains(query, ignoreCase = true)
-            val matchesCat = cat == null || task.category == cat
+                task.description.contains(query, ignoreCase = true) ||
+                task.categoryName.contains(query, ignoreCase = true)
+            val matchesCat = cat == null || task.categoryName.equals(cat, ignoreCase = true)
             val matchesPrio = prio == null || task.priority == prio
-            val matchesCompleted = includeCompleted || !task.isCompleted
 
-            matchesTime && matchesQuery && matchesCat && matchesPrio && matchesCompleted
+            matchesView && matchesQuery && matchesCat && matchesPrio
+        }
+
+        val sorted = when (sort) {
+            TaskSortOrder.MANUAL -> filtered.sortedWith(
+                compareBy<TaskEntity> { it.isCompleted }.thenBy { it.sortOrder }.thenByDescending { it.id }
+            )
+            TaskSortOrder.PRIORITY -> filtered.sortedWith(
+                compareBy<TaskEntity> { it.isCompleted }.thenBy { it.priority.sortOrder }.thenBy { it.dueDateEpochDay }
+            )
+            TaskSortOrder.DUE_DATE -> filtered.sortedWith(
+                compareBy<TaskEntity> { it.isCompleted }.thenBy { it.dueDateEpochDay }.thenBy { it.priority.sortOrder }
+            )
         }
 
         TodoUiState(
-            tasks = filtered,
+            tasks = sorted,
+            subtasksByTask = allSubtasks.groupBy { it.taskId },
+            categories = categories,
             viewFilter = filter,
+            sortOrder = sort,
             searchQuery = query,
             selectedCategory = cat,
             selectedPriority = prio,
-            showCompleted = includeCompleted,
-            selectedTaskIds = selectedIds
+            bulkSelectedIds = bulkIds
         )
     }.stateIn(
         scope = viewModelScope,
@@ -103,11 +125,15 @@ class TodoViewModel(
         viewFilter.value = filter
     }
 
+    fun setSortOrder(order: TaskSortOrder) {
+        sortOrder.value = order
+    }
+
     fun setSearchQuery(query: String) {
         searchQuery.value = query
     }
 
-    fun setCategoryFilter(category: TaskCategory?) {
+    fun setCategoryFilter(category: String?) {
         selectedCategory.value = category
     }
 
@@ -115,48 +141,80 @@ class TodoViewModel(
         selectedPriority.value = priority
     }
 
-    fun toggleShowCompleted() {
-        showCompleted.value = !showCompleted.value
+    fun toggleBulkSelect(taskId: Long) {
+        val next = bulkSelectedIds.value.toMutableSet()
+        if (!next.add(taskId)) next.remove(taskId)
+        bulkSelectedIds.value = next
     }
 
-    fun toggleTaskSelection(taskId: Long) {
-        val current = selectedTaskIds.value.toMutableSet()
-        if (!current.add(taskId)) {
-            current.remove(taskId)
+    fun clearBulkSelection() {
+        bulkSelectedIds.value = emptySet()
+    }
+
+    fun bulkCompleteSelected() {
+        val ids = bulkSelectedIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { id ->
+                val task = repository.getTaskById(id)
+                if (task != null && !task.isCompleted) {
+                    repository.toggleTaskCompletion(task)
+                    reminderScheduler.cancelTaskReminder(id)
+                }
+            }
+            bulkSelectedIds.value = emptySet()
         }
-        selectedTaskIds.value = current
     }
 
-    fun clearSelection() {
-        selectedTaskIds.value = emptySet()
+    fun bulkDeleteSelected() {
+        val ids = bulkSelectedIds.value.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            ids.forEach { reminderScheduler.cancelTaskReminder(it) }
+            repository.deleteTasksByIds(ids)
+            bulkSelectedIds.value = emptySet()
+        }
+    }
+
+    fun addCategory(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            repository.addCategory(name.trim(), uiState.value.categories.size % 4)
+        }
     }
 
     fun saveTask(
         existingId: Long?,
         title: String,
-        notes: String,
-        category: TaskCategory,
+        description: String,
+        categoryName: String,
         priority: TaskPriority,
         dueDateEpochDay: Long,
         reminderHour: Int?,
         reminderMinute: Int?,
-        recurrence: RecurrenceType
+        recurrence: RecurrenceType,
+        isRoutine: Boolean,
+        estimatedMinutes: Int
     ) {
         if (title.isBlank()) return
         viewModelScope.launch {
             val existing = existingId?.let { repository.getTaskById(it) }
+            val nextSort = existing?.sortOrder ?: (uiState.value.tasks.maxOfOrNull { it.sortOrder }?.plus(1) ?: 0)
             val task = (existing ?: TaskEntity(
                 title = title.trim(),
                 dueDateEpochDay = dueDateEpochDay
             )).copy(
                 title = title.trim(),
-                notes = notes.trim(),
-                category = category,
+                description = description.trim(),
+                categoryName = categoryName.ifBlank { "Personal" },
                 priority = priority,
                 dueDateEpochDay = dueDateEpochDay,
                 reminderHour = reminderHour,
                 reminderMinute = reminderMinute,
-                recurrence = recurrence
+                recurrence = recurrence,
+                isRoutine = isRoutine,
+                estimatedMinutes = estimatedMinutes.coerceIn(5, 360),
+                sortOrder = nextSort
             )
             val savedId = repository.upsertTask(task)
             val savedTask = task.copy(id = if (task.id == 0L) savedId else task.id)
@@ -189,6 +247,39 @@ class TodoViewModel(
         viewModelScope.launch {
             reminderScheduler.cancelTaskReminder(task.id)
             repository.deleteTask(task)
+        }
+    }
+
+    fun moveTask(task: TaskEntity, direction: Int) {
+        val list = uiState.value.tasks.filter { !it.isCompleted }.toMutableList()
+        val index = list.indexOfFirst { it.id == task.id }
+        val targetIndex = index + direction
+        if (index < 0 || targetIndex !in list.indices) return
+        val swapped = list[targetIndex]
+        list[targetIndex] = task
+        list[index] = swapped
+        viewModelScope.launch {
+            val updated = list.mapIndexed { idx, item -> item.copy(sortOrder = idx) }
+            repository.updateTasks(updated)
+        }
+    }
+
+    fun addSubtask(taskId: Long, title: String) {
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            repository.addSubtask(taskId, title)
+        }
+    }
+
+    fun toggleSubtask(subtask: SubtaskEntity) {
+        viewModelScope.launch {
+            repository.toggleSubtask(subtask)
+        }
+    }
+
+    fun deleteSubtask(subtask: SubtaskEntity) {
+        viewModelScope.launch {
+            repository.deleteSubtask(subtask)
         }
     }
 

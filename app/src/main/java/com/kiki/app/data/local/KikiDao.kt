@@ -7,17 +7,19 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.kiki.app.data.model.AiMessageEntity
-import com.kiki.app.data.model.CountdownEventEntity
+import com.kiki.app.data.model.CategoryEntity
 import com.kiki.app.data.model.FocusSessionEntity
+import com.kiki.app.data.model.ScheduleSlotEntity
+import com.kiki.app.data.model.SubtaskEntity
 import com.kiki.app.data.model.TaskEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TaskDao {
-    @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, dueDateEpochDay ASC, priority ASC, id DESC")
+    @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, sortOrder ASC, dueDateEpochDay ASC, priority ASC, id DESC")
     fun observeAllTasks(): Flow<List<TaskEntity>>
 
-    @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, dueDateEpochDay ASC, priority ASC, id DESC")
+    @Query("SELECT * FROM tasks ORDER BY isCompleted ASC, sortOrder ASC, dueDateEpochDay ASC, priority ASC, id DESC")
     suspend fun getAllTasksOnce(): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE id = :id")
@@ -32,17 +34,56 @@ interface TaskDao {
     @Update
     suspend fun updateTask(task: TaskEntity)
 
+    @Update
+    suspend fun updateTasks(tasks: List<TaskEntity>)
+
     @Delete
     suspend fun deleteTask(task: TaskEntity)
 
     @Query("DELETE FROM tasks WHERE id = :id")
     suspend fun deleteTaskById(id: Long)
 
+    @Query("DELETE FROM tasks WHERE id IN (:ids)")
+    suspend fun deleteTasksByIds(ids: List<Long>)
+
     @Query("DELETE FROM tasks WHERE isCompleted = 1")
     suspend fun deleteCompletedTasks()
+}
 
-    @Query("DELETE FROM tasks")
-    suspend fun deleteAllTasks()
+@Dao
+interface SubtaskDao {
+    @Query("SELECT * FROM subtasks ORDER BY sortOrder ASC, id ASC")
+    fun observeAllSubtasks(): Flow<List<SubtaskEntity>>
+
+    @Query("SELECT * FROM subtasks WHERE taskId = :taskId ORDER BY sortOrder ASC, id ASC")
+    suspend fun getSubtasksForTask(taskId: Long): List<SubtaskEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubtask(subtask: SubtaskEntity): Long
+
+    @Update
+    suspend fun updateSubtask(subtask: SubtaskEntity)
+
+    @Delete
+    suspend fun deleteSubtask(subtask: SubtaskEntity)
+}
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY id ASC")
+    fun observeCategories(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM categories")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategory(category: CategoryEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCategories(categories: List<CategoryEntity>)
+
+    @Delete
+    suspend fun deleteCategory(category: CategoryEntity)
 }
 
 @Dao
@@ -55,33 +96,30 @@ interface FocusSessionDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSession(session: FocusSessionEntity): Long
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertSessions(sessions: List<FocusSessionEntity>)
-
-    @Query("DELETE FROM focus_sessions")
-    suspend fun deleteAllSessions()
 }
 
 @Dao
-interface CountdownEventDao {
-    @Query("SELECT * FROM countdown_events ORDER BY targetDateEpochDay ASC")
-    fun observeAllEvents(): Flow<List<CountdownEventEntity>>
+interface ScheduleDao {
+    @Query("SELECT * FROM schedule_slots WHERE dateEpochDay = :dateEpochDay ORDER BY startTime ASC, id ASC")
+    fun observeScheduleForDate(dateEpochDay: Long): Flow<List<ScheduleSlotEntity>>
 
-    @Query("SELECT * FROM countdown_events ORDER BY targetDateEpochDay ASC")
-    suspend fun getAllEventsOnce(): List<CountdownEventEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertEvent(event: CountdownEventEntity): Long
+    @Query("SELECT * FROM schedule_slots WHERE dateEpochDay = :dateEpochDay ORDER BY startTime ASC, id ASC")
+    suspend fun getScheduleForDateOnce(dateEpochDay: Long): List<ScheduleSlotEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertEvents(events: List<CountdownEventEntity>)
+    suspend fun insertSlots(slots: List<ScheduleSlotEntity>)
+
+    @Update
+    suspend fun updateSlot(slot: ScheduleSlotEntity)
 
     @Delete
-    suspend fun deleteEvent(event: CountdownEventEntity)
+    suspend fun deleteSlot(slot: ScheduleSlotEntity)
 
-    @Query("DELETE FROM countdown_events")
-    suspend fun deleteAllEvents()
+    @Query("DELETE FROM schedule_slots WHERE dateEpochDay = :dateEpochDay")
+    suspend fun clearScheduleForDate(dateEpochDay: Long)
+
+    @Query("UPDATE schedule_slots SET isAccepted = 1 WHERE dateEpochDay = :dateEpochDay")
+    suspend fun acceptScheduleForDate(dateEpochDay: Long)
 }
 
 @Dao

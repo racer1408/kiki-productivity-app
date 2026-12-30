@@ -2,6 +2,7 @@ package com.kiki.app.ui.timer
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloseFullscreen
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -33,9 +34,6 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,32 +45,27 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiki.app.data.model.TimerMode
 import com.kiki.app.ui.components.KikiCard
 import com.kiki.app.ui.components.KikiEmptyState
 import com.kiki.app.ui.components.KikiTagChip
 import com.kiki.app.ui.theme.LocalKikiColors
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimerScreen(
     viewModel: TimerViewModel,
@@ -81,30 +74,34 @@ fun TimerScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val kiki = LocalKikiColors.current
 
-    var showEventDialog by remember { mutableStateOf(false) }
-    var pickingStartDate by remember { mutableStateOf(false) }
-    var pickingEndDate by remember { mutableStateOf(false) }
-
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                text = "Focus & Time",
-                style = MaterialTheme.typography.headlineMedium
-            )
-            Text(
-                text = "Pomodoro, custom countdown, stopwatch & day counters",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Focus Timer", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        text = "${state.todayFocusMinutes} min focused today · ${state.sessions.size} total sessions",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = { viewModel.setFullScreen(true) }) {
+                    Icon(Icons.Rounded.OpenInFull, contentDescription = "Full-screen focus mode", tint = kiki.lavender)
+                }
+            }
         }
 
-        // Mode switcher + circular timer card
+        // Main Timer Card
         item {
             KikiCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -125,33 +122,58 @@ fun TimerScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     OutlinedTextField(
                         value = state.sessionLabel,
                         onValueChange = viewModel::updateSessionLabel,
-                        label = { Text("Session Label") },
+                        label = { Text("Focus Subject / Task") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp)
                     )
 
+                    if (state.pendingTasks.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            state.pendingTasks.take(8).forEach { task ->
+                                FilterChip(
+                                    selected = state.linkedTask?.id == task.id,
+                                    onClick = {
+                                        viewModel.selectTask(if (state.linkedTask?.id == task.id) null else task)
+                                    },
+                                    label = { Text(task.title, maxLines = 1) }
+                                )
+                            }
+                        }
+                    }
+
                     if (state.activeMode == TimerMode.POMODORO) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.horizontalScroll(rememberScrollState())
                         ) {
                             PomodoroPhase.entries.forEach { phase ->
+                                val mins = when (phase) {
+                                    PomodoroPhase.FOCUS -> state.focusMinutesSetting
+                                    PomodoroPhase.SHORT_BREAK -> state.shortBreakSetting
+                                    PomodoroPhase.LONG_BREAK -> state.longBreakSetting
+                                }
                                 FilterChip(
                                     selected = state.pomodoroPhase == phase,
                                     onClick = { viewModel.selectPomodoroPhase(phase) },
-                                    label = { Text("${phase.label} (${phase.defaultMinutes}m)") }
+                                    label = { Text("${phase.label} (${mins}m)") }
                                 )
                             }
                         }
                     } else if (state.activeMode == TimerMode.COUNTDOWN) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.horizontalScroll(rememberScrollState())
@@ -214,7 +236,7 @@ fun TimerScreen(
                             )
                             if (state.activeMode == TimerMode.POMODORO) {
                                 Text(
-                                    text = "${state.pomodoroPhase.label} · ${state.completedPomodoros} cycles",
+                                    text = "${state.pomodoroPhase.label} · ${state.completedPomodoros} done",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -279,136 +301,21 @@ fun TimerScreen(
             }
         }
 
-        // Day Counter Between Dates
+        // Session History
         item {
-            KikiCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Text("Day Counter Between Dates", style = MaterialTheme.typography.titleLarge)
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val fmt = remember { DateTimeFormatter.ofPattern("MMM d, yyyy") }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { pickingStartDate = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(LocalDate.ofEpochDay(state.startDateEpochDay).format(fmt))
-                        }
-                        OutlinedButton(
-                            onClick = { pickingEndDate = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(LocalDate.ofEpochDay(state.endDateEpochDay).format(fmt))
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val diff = state.dateDiff
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        KikiTagChip("${diff.totalDays} days", kiki.blushSoft, kiki.blushOn)
-                        KikiTagChip("${diff.weeks}w ${diff.remainingDays}d", kiki.lavenderSoft, kiki.lavenderOn)
-                        KikiTagChip("${diff.weekdays} weekdays", kiki.babyBlueSoft, kiki.babyBlueOn)
-                    }
-                }
-            }
-        }
-
-        // Event Countdowns
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Event Countdowns", style = MaterialTheme.typography.titleLarge)
-                OutlinedButton(
-                    onClick = { showEventDialog = true },
-                    shape = RoundedCornerShape(50)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add Event")
-                }
-            }
-        }
-
-        if (state.events.isEmpty()) {
-            item {
-                KikiEmptyState(
-                    icon = Icons.Rounded.CalendarMonth,
-                    title = "No event countdowns yet",
-                    subtitle = "Add exams, birthdays, or milestones to track days remaining."
-                )
-            }
-        } else {
-            items(state.events, key = { "ev_${it.id}" }) { event ->
-                val today = LocalDate.now()
-                val target = LocalDate.ofEpochDay(event.targetDateEpochDay)
-                val daysLeft = ChronoUnit.DAYS.between(today, target)
-                val badgeColors = when (event.accentIndex % 4) {
-                    0 -> kiki.blushSoft to kiki.blushOn
-                    1 -> kiki.lavenderSoft to kiki.lavenderOn
-                    2 -> kiki.babyBlueSoft to kiki.babyBlueOn
-                    else -> kiki.sageSoft to kiki.sageOn
-                }
-                KikiCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(event.title, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = target.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        KikiTagChip(
-                            text = when {
-                                daysLeft > 0 -> "$daysLeft days left"
-                                daysLeft == 0L -> "Today!"
-                                else -> "${-daysLeft}d ago"
-                            },
-                            backgroundColor = badgeColors.first,
-                            contentColor = badgeColors.second
-                        )
-                        IconButton(onClick = { viewModel.deleteCountdownEvent(event) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete event")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Timer History
-        item {
-            Text("Recent Focus History", style = MaterialTheme.typography.titleLarge)
+            Text("Session History", style = MaterialTheme.typography.titleLarge)
         }
 
         if (state.sessions.isEmpty()) {
             item {
                 KikiEmptyState(
                     icon = Icons.Rounded.History,
-                    title = "No focus sessions recorded",
-                    subtitle = "Complete a Pomodoro, Countdown, or Stopwatch session to see your history."
+                    title = "No focus sessions yet",
+                    subtitle = "Complete a Pomodoro, Timer, or Stopwatch session to build your focus history."
                 )
             }
         } else {
-            items(state.sessions.take(15), key = { "sess_${it.id}" }) { session ->
+            items(state.sessions.take(15), key = { it.id }) { session ->
                 KikiCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -436,118 +343,98 @@ fun TimerScreen(
         }
     }
 
-    if (showEventDialog) {
-        AddCountdownEventDialog(
-            onDismiss = { showEventDialog = false },
-            onSave = { title, epochDay ->
-                viewModel.addCountdownEvent(title, epochDay)
-                showEventDialog = false
-            }
-        )
-    }
-
-    if (pickingStartDate) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = LocalDate.ofEpochDay(state.startDateEpochDay)
-                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { pickingStartDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let {
-                        viewModel.setStartDate(
-                            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+    // Full-Screen Distraction-Free Focus Mode
+    if (state.isFullScreen) {
+        Dialog(
+            onDismissRequest = { viewModel.setFullScreen(false) },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.background,
+                                kiki.lavenderSoft.copy(alpha = 0.55f),
+                                kiki.blushSoft.copy(alpha = 0.45f)
+                            )
                         )
-                    }
-                    pickingStartDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickingStartDate = false }) { Text("Cancel") } }
-        ) { DatePicker(state = pickerState) }
-    }
+                    )
+                    .padding(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                IconButton(
+                    onClick = { viewModel.setFullScreen(false) },
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Icon(Icons.Rounded.CloseFullscreen, contentDescription = "Exit full screen")
+                }
 
-    if (pickingEndDate) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = LocalDate.ofEpochDay(state.endDateEpochDay)
-                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { pickingEndDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let {
-                        viewModel.setEndDate(
-                            Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
-                        )
-                    }
-                    pickingEndDate = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { pickingEndDate = false }) { Text("Cancel") } }
-        ) { DatePicker(state = pickerState) }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AddCountdownEventDialog(
-    onDismiss: () -> Unit,
-    onSave: (String, Long) -> Unit
-) {
-    var title by remember { mutableStateOf("") }
-    var targetEpochDay by remember { mutableStateOf(LocalDate.now().plusDays(7).toEpochDay()) }
-    var showDatePicker by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New Event Countdown") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Event title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     Text(
-                        "Date: ${LocalDate.ofEpochDay(targetEpochDay).format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}"
+                        text = state.sessionLabel.ifBlank { "Deep Focus" },
+                        style = MaterialTheme.typography.headlineMedium
                     )
+                    val displaySec = if (state.activeMode == TimerMode.STOPWATCH) {
+                        state.stopwatchSeconds
+                    } else {
+                        state.remainingSeconds
+                    }
+                    Text(
+                        text = formatSeconds(displaySec),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Button(
+                        onClick = viewModel::toggleStartPause,
+                        colors = ButtonDefaults.buttonColors(containerColor = kiki.blush),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 36.dp, vertical = 16.dp)
+                    ) {
+                        Icon(if (state.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (state.isRunning) "Pause" else "Resume")
+                    }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (title.isNotBlank()) onSave(title, targetEpochDay)
-                }
-            ) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
 
-    if (showDatePicker) {
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = LocalDate.ofEpochDay(targetEpochDay)
-                .atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let {
-                        targetEpochDay = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
-                    }
-                    showDatePicker = false
-                }) { Text("OK") }
+    // Session Completion Dialog asking whether user completed their task
+    val completed = state.completedPrompt
+    if (completed != null) {
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissCompletedPrompt(markTaskDone = false) },
+            icon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = kiki.sage, modifier = Modifier.size(36.dp)) },
+            title = { Text("Focus Session Complete!") },
+            text = {
+                val base = "You focused for ${formatDurationHuman(completed.durationSeconds)} on \"${completed.label}\"."
+                val ask = if (completed.linkedTask != null) "\n\nDid you complete this task?" else ""
+                Text(base + ask)
             },
-            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } }
-        ) { DatePicker(state = pickerState) }
+            confirmButton = {
+                if (completed.linkedTask != null) {
+                    Button(onClick = { viewModel.dismissCompletedPrompt(markTaskDone = true) }) {
+                        Text("Yes, Mark Done")
+                    }
+                } else {
+                    Button(onClick = { viewModel.dismissCompletedPrompt(markTaskDone = false) }) {
+                        Text("Great!")
+                    }
+                }
+            },
+            dismissButton = {
+                if (completed.linkedTask != null) {
+                    TextButton(onClick = { viewModel.dismissCompletedPrompt(markTaskDone = false) }) {
+                        Text("Still Working")
+                    }
+                }
+            }
+        )
     }
 }
 

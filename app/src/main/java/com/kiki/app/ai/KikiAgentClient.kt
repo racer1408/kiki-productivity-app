@@ -18,33 +18,34 @@ class KikiAgentClient {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
     suspend fun sendToBackend(
-        endpointUrl: String,
-        authToken: String,
+        baseUrl: String,
         requestPayload: KikiBackendRequest
     ): Result<KikiBackendResponse> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanUrl = endpointUrl.trim()
-            require(cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://")) {
-                "AI backend URL must start with https:// or http://"
+            val trimmed = baseUrl.trim().trimEnd('/')
+            require(trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+                "Kiki AI backend URL must start with https:// or http://"
             }
+            val chatUrl = if (trimmed.endsWith("/api/kiki/chat")) trimmed else "$trimmed/api/kiki/chat"
             val bodyString = json.encodeToString(requestPayload)
             val body = bodyString.toRequestBody("application/json; charset=utf-8".toMediaType())
-            val reqBuilder = Request.Builder()
-                .url(cleanUrl)
+            val req = Request.Builder()
+                .url(chatUrl)
                 .post(body)
                 .addHeader("Content-Type", "application/json")
-            if (authToken.isNotBlank()) {
-                reqBuilder.addHeader("Authorization", "Bearer ${authToken.trim()}")
-            }
+                .build()
 
-            client.newCall(reqBuilder.build()).execute().use { response ->
+            client.newCall(req).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    error("Server returned HTTP ${response.code}: ${raw.take(180)}")
+                    val parsedErr = runCatching {
+                        json.decodeFromString<KikiBackendResponse>(raw).error
+                    }.getOrNull()
+                    error(parsedErr ?: "Server returned HTTP ${response.code}")
                 }
                 json.decodeFromString<KikiBackendResponse>(raw)
             }

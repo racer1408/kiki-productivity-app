@@ -24,12 +24,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -37,18 +44,18 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -67,19 +74,18 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kiki.app.data.model.RecurrenceType
-import com.kiki.app.data.model.TaskCategory
+import com.kiki.app.data.model.SubtaskEntity
 import com.kiki.app.data.model.TaskEntity
 import com.kiki.app.data.model.TaskPriority
+import com.kiki.app.data.model.TaskSortOrder
 import com.kiki.app.data.model.TaskViewFilter
-import com.kiki.app.ui.components.HandwrittenCheckbox
 import com.kiki.app.ui.components.KikiCard
 import com.kiki.app.ui.components.KikiEmptyState
 import com.kiki.app.ui.components.KikiTagChip
-import com.kiki.app.ui.components.categoryColors
-import com.kiki.app.ui.theme.CaveatFontFamily
+import com.kiki.app.ui.components.categoryChipColors
+import com.kiki.app.ui.components.priorityColors
 import com.kiki.app.ui.theme.LocalKikiColors
 import java.time.Instant
 import java.time.LocalDate
@@ -89,35 +95,38 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun TodoScreen(
     viewModel: TodoViewModel,
-    onOpenHandwritingWithSelection: (Set<Long>) -> Unit,
+    onStartFocusForTask: (TaskEntity) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val kiki = LocalKikiColors.current
 
     var quickTaskText by remember { mutableStateOf("") }
-    var handwrittenMode by remember { mutableStateOf(true) }
-    var showSearch by remember { mutableStateOf(false) }
+    var showFilters by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var bulkMode by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
     var showTaskDialog by remember { mutableStateOf(false) }
 
     fun submitQuickTask() {
-        val text = quickTaskText.trim()
-        if (text.isNotEmpty()) {
+        val title = quickTaskText.trim()
+        if (title.isNotEmpty()) {
             val targetDay = when (state.viewFilter) {
-                TaskViewFilter.TOMORROW -> LocalDate.now().plusDays(1).toEpochDay()
+                TaskViewFilter.UPCOMING -> LocalDate.now().plusDays(1).toEpochDay()
                 else -> LocalDate.now().toEpochDay()
             }
             viewModel.saveTask(
                 existingId = null,
-                title = text,
-                notes = "",
-                category = TaskCategory.PERSONAL,
-                priority = TaskPriority.MEDIUM,
+                title = title,
+                description = "",
+                categoryName = state.selectedCategory ?: "Personal",
+                priority = state.selectedPriority ?: TaskPriority.MEDIUM,
                 dueDateEpochDay = targetDay,
                 reminderHour = null,
                 reminderMinute = null,
-                recurrence = RecurrenceType.NONE
+                recurrence = RecurrenceType.NONE,
+                isRoutine = false,
+                estimatedMinutes = 30
             )
             quickTaskText = ""
         }
@@ -125,7 +134,7 @@ fun TodoScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
@@ -136,7 +145,7 @@ fun TodoScreen(
                 contentColor = Color.White,
                 shape = CircleShape
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Detailed task")
+                Icon(Icons.Rounded.Add, contentDescription = "New detailed task")
             }
         }
     ) { innerPadding ->
@@ -146,61 +155,137 @@ fun TodoScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Clean Header + Handwritten Toggle + Search Icon
+            // Header + Filter/Sort/Bulk Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("To-Do List", style = MaterialTheme.typography.headlineMedium)
+                    Text("Tasks", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        text = "${state.tasks.count { !it.isCompleted }} left today",
+                        text = "${state.tasks.count { !it.isCompleted }} active",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(
-                        selected = handwrittenMode,
-                        onClick = { handwrittenMode = !handwrittenMode },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text("Handwritten") }
-                    )
-                    IconButton(onClick = { showSearch = !showSearch }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Search")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = {
+                        bulkMode = !bulkMode
+                        if (!bulkMode) viewModel.clearBulkSelection()
+                    }) {
+                        Icon(
+                            Icons.Rounded.DoneAll,
+                            contentDescription = "Bulk select",
+                            tint = if (bulkMode) kiki.blush else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { showFilters = !showFilters }) {
+                        Icon(
+                            Icons.Rounded.FilterList,
+                            contentDescription = "Search & Filter",
+                            tint = if (showFilters) kiki.lavender else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(Icons.Rounded.Sort, contentDescription = "Sort")
+                    }
+                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                        TaskSortOrder.entries.forEach { order ->
+                            DropdownMenuItem(
+                                text = { Text(order.label) },
+                                onClick = {
+                                    viewModel.setSortOrder(order)
+                                    showSortMenu = false
+                                }
+                            )
+                        }
                     }
                 }
             }
 
-            AnimatedVisibility(visible = showSearch) {
-                OutlinedTextField(
-                    value = state.searchQuery,
-                    onValueChange = viewModel::setSearchQuery,
+            // Bulk Action Bar
+            AnimatedVisibility(visible = bulkMode && state.bulkSelectedIds.isNotEmpty()) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    placeholder = { Text("Search tasks…") },
-                    trailingIcon = {
-                        if (state.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
-                )
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = viewModel::bulkCompleteSelected,
+                        colors = ButtonDefaults.buttonColors(containerColor = kiki.sage),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Complete (${state.bulkSelectedIds.size})")
+                    }
+                    OutlinedButton(
+                        onClick = viewModel::bulkDeleteSelected,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Delete (${state.bulkSelectedIds.size})")
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            // Collapsible Search + Category/Priority Filters
+            AnimatedVisibility(visible = showFilters) {
+                Column(
+                    modifier = Modifier.padding(top = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = state.searchQuery,
+                        onValueChange = viewModel::setSearchQuery,
+                        placeholder = { Text("Search tasks…") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (state.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        state.categories.forEach { cat ->
+                            FilterChip(
+                                selected = state.selectedCategory == cat.name,
+                                onClick = {
+                                    viewModel.setCategoryFilter(
+                                        if (state.selectedCategory == cat.name) null else cat.name
+                                    )
+                                },
+                                label = { Text(cat.name) }
+                            )
+                        }
+                        TaskPriority.entries.forEach { prio ->
+                            FilterChip(
+                                selected = state.selectedPriority == prio,
+                                onClick = {
+                                    viewModel.setPriorityFilter(
+                                        if (state.selectedPriority == prio) null else prio
+                                    )
+                                },
+                                label = { Text(prio.label) }
+                            )
+                        }
+                    }
+                }
+            }
 
-            // Quick Add Bar (instant 1-tap task entry!)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Quick Add Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -209,7 +294,7 @@ fun TodoScreen(
                 OutlinedTextField(
                     value = quickTaskText,
                     onValueChange = { quickTaskText = it },
-                    placeholder = { Text("Write a task…") },
+                    placeholder = { Text("Add a task in seconds…") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitQuickTask() }),
@@ -221,34 +306,37 @@ fun TodoScreen(
                     enabled = quickTaskText.isNotBlank(),
                     modifier = Modifier
                         .size(48.dp)
-                        .background(kiki.lavender, CircleShape)
+                        .background(kiki.blush, CircleShape)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add", tint = Color.White)
+                    Icon(Icons.Rounded.Add, contentDescription = "Quick add", tint = Color.White)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Views: Today, Upcoming, All, Completed, Overdue
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TaskViewFilter.entries.forEach { filter ->
+                    FilterChip(
+                        selected = state.viewFilter == filter,
+                        onClick = { viewModel.setViewFilter(filter) },
+                        label = { Text(filter.label) }
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Clean 1-row time filter
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                TaskViewFilter.entries.forEachIndexed { index, filter ->
-                    SegmentedButton(
-                        selected = state.viewFilter == filter,
-                        onClick = { viewModel.setViewFilter(filter) },
-                        shape = SegmentedButtonDefaults.itemShape(index, TaskViewFilter.entries.size)
-                    ) {
-                        Text(filter.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             if (state.tasks.isEmpty()) {
                 KikiEmptyState(
                     icon = Icons.Rounded.TaskAlt,
-                    title = "No tasks yet",
-                    subtitle = "Type above to add a task, and see it in handwriting right away."
+                    title = "No tasks in ${state.viewFilter.label}",
+                    subtitle = "Type above to add a task or ask Kiki AI to organise your day."
                 )
             } else {
                 LazyColumn(
@@ -257,10 +345,19 @@ fun TodoScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(state.tasks, key = { it.id }) { task ->
-                        SimpleTaskCard(
+                        val subtasks = state.subtasksByTask[task.id].orEmpty()
+                        TaskCard(
                             task = task,
-                            handwrittenMode = handwrittenMode,
+                            subtasks = subtasks,
+                            bulkMode = bulkMode,
+                            isBulkSelected = task.id in state.bulkSelectedIds,
+                            allowManualReorder = state.sortOrder == TaskSortOrder.MANUAL && !task.isCompleted,
                             onToggleComplete = { viewModel.toggleComplete(task) },
+                            onToggleBulk = { viewModel.toggleBulkSelect(task.id) },
+                            onToggleSubtask = viewModel::toggleSubtask,
+                            onStartFocus = { onStartFocusForTask(task) },
+                            onMoveUp = { viewModel.moveTask(task, -1) },
+                            onMoveDown = { viewModel.moveTask(task, 1) },
                             onEdit = {
                                 editingTask = task
                                 showTaskDialog = true
@@ -274,20 +371,31 @@ fun TodoScreen(
     }
 
     if (showTaskDialog) {
+        val currentSubtasks = editingTask?.let { state.subtasksByTask[it.id].orEmpty() }.orEmpty()
         TaskEditorDialog(
             initialTask = editingTask,
+            subtasks = currentSubtasks,
+            categories = state.categories.map { it.name },
+            onAddCategory = viewModel::addCategory,
+            onAddSubtask = { title ->
+                editingTask?.let { viewModel.addSubtask(it.id, title) }
+            },
+            onToggleSubtask = viewModel::toggleSubtask,
+            onDeleteSubtask = viewModel::deleteSubtask,
             onDismiss = { showTaskDialog = false },
-            onSave = { title, notes, category, priority, dueEpochDay, remH, remM, recurrence ->
+            onSave = { title, desc, cat, prio, dueEpochDay, remH, remM, recurrence, isRoutine, estMins ->
                 viewModel.saveTask(
                     existingId = editingTask?.id,
                     title = title,
-                    notes = notes,
-                    category = category,
-                    priority = priority,
+                    description = desc,
+                    categoryName = cat,
+                    priority = prio,
                     dueDateEpochDay = dueEpochDay,
                     reminderHour = remH,
                     reminderMinute = remM,
-                    recurrence = recurrence
+                    recurrence = recurrence,
+                    isRoutine = isRoutine,
+                    estimatedMinutes = estMins
                 )
                 showTaskDialog = false
             }
@@ -296,76 +404,164 @@ fun TodoScreen(
 }
 
 @Composable
-private fun SimpleTaskCard(
+private fun TaskCard(
     task: TaskEntity,
-    handwrittenMode: Boolean,
+    subtasks: List<SubtaskEntity>,
+    bulkMode: Boolean,
+    isBulkSelected: Boolean,
+    allowManualReorder: Boolean,
     onToggleComplete: () -> Unit,
+    onToggleBulk: () -> Unit,
+    onToggleSubtask: (SubtaskEntity) -> Unit,
+    onStartFocus: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val kiki = LocalKikiColors.current
-    val (catBg, catFg) = categoryColors(task.category)
+    val (catBg, catFg) = categoryChipColors(task.categoryName)
+    val (prioBg, prioFg) = priorityColors(task.priority)
+    val today = LocalDate.now()
+    val due = LocalDate.ofEpochDay(task.dueDateEpochDay)
+    val dateText = when (due) {
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        else -> due.format(DateTimeFormatter.ofPattern("MMM d"))
+    }
 
     KikiCard(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (task.isCompleted) 0.68f else 1f),
-        containerColor = if (handwrittenMode) Color(0xFFFFFDF7) else kiki.creamCard,
-        onClick = onEdit
+        borderColor = if (isBulkSelected) kiki.blush else kiki.subtleBorder,
+        onClick = if (bulkMode) onToggleBulk else onEdit
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (handwrittenMode) {
-                HandwrittenCheckbox(
-                    checked = task.isCompleted,
-                    inkColor = Color(0xFF2B2438),
-                    onClick = onToggleComplete
-                )
-            } else {
-                IconButton(onClick = onToggleComplete, modifier = Modifier.size(34.dp)) {
-                    Icon(
-                        imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        contentDescription = "Toggle complete",
-                        tint = if (task.isCompleted) kiki.sage else kiki.blush,
-                        modifier = Modifier.size(22.dp)
-                    )
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                if (bulkMode) {
+                    Checkbox(checked = isBulkSelected, onCheckedChange = { onToggleBulk() })
+                } else {
+                    IconButton(onClick = onToggleComplete, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = "Complete",
+                            tint = if (task.isCompleted) kiki.sage else kiki.blush,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
-            }
 
-            Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = task.title,
-                    fontFamily = if (handwrittenMode) CaveatFontFamily else MaterialTheme.typography.titleMedium.fontFamily,
-                    fontSize = if (handwrittenMode) 22.sp else 16.sp,
-                    color = if (handwrittenMode) Color(0xFF2B2438) else MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                )
-                if (task.notes.isNotBlank()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = task.notes,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = task.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
                     )
+                    if (task.description.isNotBlank()) {
+                        Text(
+                            text = task.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KikiTagChip(task.categoryName, catBg, catFg)
+                        KikiTagChip(task.priority.label, prioBg, prioFg)
+                        KikiTagChip(dateText, kiki.babyBlueSoft, kiki.babyBlueOn)
+                        if (task.recurrence != RecurrenceType.NONE) {
+                            KikiTagChip(task.recurrence.label, kiki.sageSoft, kiki.sageOn)
+                        }
+                        if (task.streakCount > 0) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.LocalFireDepartment,
+                                    contentDescription = null,
+                                    tint = kiki.blush,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "${task.streakCount}d",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = kiki.blush
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!task.isCompleted) {
+                        IconButton(onClick = onStartFocus, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                Icons.Rounded.PlayArrow,
+                                contentDescription = "Start focus on task",
+                                tint = kiki.lavender,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    if (allowManualReorder) {
+                        IconButton(onClick = onMoveUp, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = onMoveDown, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
-            KikiTagChip(task.category.label, catBg, catFg)
-
-            IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                Icon(
-                    Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+            if (subtasks.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val doneCount = subtasks.count { it.isCompleted }
+                LinearProgressIndicator(
+                    progress = { doneCount.toFloat() / subtasks.size.toFloat() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                    color = kiki.sage,
+                    trackColor = kiki.sageSoft
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                subtasks.take(3).forEach { sub ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 28.dp, top = 2.dp)
+                    ) {
+                        IconButton(onClick = { onToggleSubtask(sub) }, modifier = Modifier.size(24.dp)) {
+                            Icon(
+                                imageVector = if (sub.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (sub.isCompleted) kiki.sage else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = sub.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            textDecoration = if (sub.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                        )
+                    }
+                }
             }
         }
     }
@@ -375,31 +571,41 @@ private fun SimpleTaskCard(
 @Composable
 fun TaskEditorDialog(
     initialTask: TaskEntity?,
+    subtasks: List<SubtaskEntity>,
+    categories: List<String>,
+    onAddCategory: (String) -> Unit,
+    onAddSubtask: (String) -> Unit,
+    onToggleSubtask: (SubtaskEntity) -> Unit,
+    onDeleteSubtask: (SubtaskEntity) -> Unit,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
-        notes: String,
-        category: TaskCategory,
+        description: String,
+        categoryName: String,
         priority: TaskPriority,
         dueDateEpochDay: Long,
         reminderHour: Int?,
         reminderMinute: Int?,
-        recurrence: RecurrenceType
+        recurrence: RecurrenceType,
+        isRoutine: Boolean,
+        estimatedMinutes: Int
     ) -> Unit
 ) {
     var title by remember { mutableStateOf(initialTask?.title ?: "") }
-    var notes by remember { mutableStateOf(initialTask?.notes ?: "") }
-    var category by remember { mutableStateOf(initialTask?.category ?: TaskCategory.STUDY) }
+    var description by remember { mutableStateOf(initialTask?.description ?: "") }
+    var categoryName by remember { mutableStateOf(initialTask?.categoryName ?: categories.firstOrNull() ?: "Personal") }
     var priority by remember { mutableStateOf(initialTask?.priority ?: TaskPriority.MEDIUM) }
-    var dueDateEpochDay by remember {
-        mutableStateOf(initialTask?.dueDateEpochDay ?: LocalDate.now().toEpochDay())
-    }
+    var dueDateEpochDay by remember { mutableStateOf(initialTask?.dueDateEpochDay ?: LocalDate.now().toEpochDay()) }
     var hasReminder by remember { mutableStateOf(initialTask?.reminderHour != null) }
     var reminderHour by remember { mutableStateOf(initialTask?.reminderHour ?: 9) }
     var reminderMinute by remember { mutableStateOf(initialTask?.reminderMinute ?: 0) }
     var recurrence by remember { mutableStateOf(initialTask?.recurrence ?: RecurrenceType.NONE) }
-    var titleError by remember { mutableStateOf(false) }
+    var isRoutine by remember { mutableStateOf(initialTask?.isRoutine ?: false) }
+    var estimatedMinutes by remember { mutableStateOf((initialTask?.estimatedMinutes ?: 30).toString()) }
 
+    var newCategoryInput by remember { mutableStateOf("") }
+    var newSubtaskInput by remember { mutableStateOf("") }
+    var titleError by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
@@ -422,16 +628,16 @@ fun TaskEditorDialog(
                     label = { Text("Task title") },
                     isError = titleError,
                     supportingText = if (titleError) {
-                        { Text("Please enter a task title") }
+                        { Text("Please enter a title") }
                     } else null,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    maxLines = 2,
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description") },
+                    maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -440,11 +646,43 @@ fun TaskEditorDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    TaskCategory.entries.forEach { cat ->
+                    categories.forEach { cat ->
                         FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat.label) }
+                            selected = categoryName == cat,
+                            onClick = { categoryName = cat },
+                            label = { Text(cat) }
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = newCategoryInput,
+                        onValueChange = { newCategoryInput = it },
+                        placeholder = { Text("New category") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (newCategoryInput.isNotBlank()) {
+                                onAddCategory(newCategoryInput)
+                                categoryName = newCategoryInput.trim()
+                                newCategoryInput = ""
+                            }
+                        }
+                    ) { Text("Add") }
+                }
+
+                Text("Priority", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TaskPriority.entries.forEach { p ->
+                        FilterChip(
+                            selected = priority == p,
+                            onClick = { priority = p },
+                            label = { Text(p.label) }
                         )
                     }
                 }
@@ -470,6 +708,14 @@ fun TaskEditorDialog(
                     }
                 }
 
+                OutlinedTextField(
+                    value = estimatedMinutes,
+                    onValueChange = { estimatedMinutes = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Estimated minutes") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -486,6 +732,11 @@ fun TaskEditorDialog(
                     }
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = isRoutine, onCheckedChange = { isRoutine = it })
+                    Text("Daily routine (track streak)")
+                }
+
                 Text("Repeat", style = MaterialTheme.typography.labelLarge)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -499,6 +750,39 @@ fun TaskEditorDialog(
                         )
                     }
                 }
+
+                if (initialTask != null) {
+                    Text("Subtasks", style = MaterialTheme.typography.labelLarge)
+                    subtasks.forEach { sub ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = sub.isCompleted, onCheckedChange = { onToggleSubtask(sub) })
+                            Text(sub.title, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { onDeleteSubtask(sub) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Remove subtask", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newSubtaskInput,
+                            onValueChange = { newSubtaskInput = it },
+                            placeholder = { Text("Add subtask…") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (newSubtaskInput.isNotBlank()) {
+                                    onAddSubtask(newSubtaskInput)
+                                    newSubtaskInput = ""
+                                }
+                            }
+                        ) { Text("Add") }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -509,13 +793,15 @@ fun TaskEditorDialog(
                     } else {
                         onSave(
                             title,
-                            notes,
-                            category,
+                            description,
+                            categoryName,
                             priority,
                             dueDateEpochDay,
                             if (hasReminder) reminderHour else null,
                             if (hasReminder) reminderMinute else null,
-                            recurrence
+                            recurrence,
+                            isRoutine,
+                            estimatedMinutes.toIntOrNull() ?: 30
                         )
                     }
                 }

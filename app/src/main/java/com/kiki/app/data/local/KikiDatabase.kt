@@ -7,22 +7,16 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import com.kiki.app.data.model.AiMessageEntity
-import com.kiki.app.data.model.CountdownEventEntity
+import com.kiki.app.data.model.CategoryEntity
 import com.kiki.app.data.model.FocusSessionEntity
 import com.kiki.app.data.model.RecurrenceType
-import com.kiki.app.data.model.TaskCategory
+import com.kiki.app.data.model.ScheduleSlotEntity
+import com.kiki.app.data.model.SubtaskEntity
 import com.kiki.app.data.model.TaskEntity
 import com.kiki.app.data.model.TaskPriority
 import com.kiki.app.data.model.TimerMode
 
 class KikiTypeConverters {
-    @TypeConverter
-    fun fromTaskCategory(value: TaskCategory): String = value.name
-
-    @TypeConverter
-    fun toTaskCategory(value: String): TaskCategory =
-        runCatching { TaskCategory.valueOf(value) }.getOrDefault(TaskCategory.PERSONAL)
-
     @TypeConverter
     fun fromTaskPriority(value: TaskPriority): String = value.name
 
@@ -48,18 +42,22 @@ class KikiTypeConverters {
 @Database(
     entities = [
         TaskEntity::class,
+        SubtaskEntity::class,
+        CategoryEntity::class,
         FocusSessionEntity::class,
-        CountdownEventEntity::class,
+        ScheduleSlotEntity::class,
         AiMessageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(KikiTypeConverters::class)
 abstract class KikiDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
+    abstract fun subtaskDao(): SubtaskDao
+    abstract fun categoryDao(): CategoryDao
     abstract fun focusSessionDao(): FocusSessionDao
-    abstract fun countdownEventDao(): CountdownEventDao
+    abstract fun scheduleDao(): ScheduleDao
     abstract fun aiMessageDao(): AiMessageDao
 
     companion object {
@@ -72,7 +70,10 @@ abstract class KikiDatabase : RoomDatabase() {
                     context.applicationContext,
                     KikiDatabase::class.java,
                     "kiki_productivity.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration()
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }
